@@ -47,11 +47,23 @@ export const TokenAmountInput = ({
     return tokenMetadata?.decimals ?? 9;
   };
 
-  // Number#toString uses exponent notation below 1e-6, which the amount pattern rejects
+  // Number#toString uses exponent notation below 1e-6, which the amount pattern rejects.
+  // Prefer truncation over toFixed rounding so MAX never exceeds the on-chain balance
+  // (e.g. 1.6e-9 with a 9-decimal fallback becomes 0.000000001, not 0.000000002).
   const toDecimalString = (value: number, maxDecimals: number): string => {
-    const plain = value.toString().includes('e')
-      ? value.toFixed(maxDecimals)
-      : value.toString();
+    if (!Number.isFinite(value) || value <= 0) return '0';
+
+    let plain = value.toString();
+    if (/e/i.test(plain)) {
+      plain = value.toFixed(maxDecimals);
+      if (Number(plain) > value) {
+        const factor = 10 ** maxDecimals;
+        const floored = Math.floor(value * factor + Number.EPSILON) / factor;
+        plain = floored.toFixed(maxDecimals);
+      }
+      plain = plain.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    }
+
     return clampToDecimals(plain, maxDecimals);
   };
 
