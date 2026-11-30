@@ -41,10 +41,9 @@ const submissionSchema = (
             if (isTweetLink(value)) return;
             ctx.addIssue({
               code: 'custom',
-              message:
-                isXUrl(value) && extractXHandle(value)
-                  ? X_PROFILE_IN_TWEET_FIELD_MESSAGE
-                  : 'Invalid tweet link',
+              message: extractXHandle(value)
+                ? X_PROFILE_IN_TWEET_FIELD_MESSAGE
+                : 'Invalid tweet link',
             });
           }),
         ])

@@ -40,8 +40,9 @@ export function extractXHandle(url: string): string | null {
     const urlWithProtocol = url.startsWith('http') ? url : `https://${url}`;
     const parsedUrl = new URL(urlWithProtocol);
 
-    // Check if host is supported
-    if (!TWITTER_HOSTS.includes(parsedUrl.hostname.toLowerCase())) {
+    // Check if host is supported (www. prefix is allowed, like tweetLinkRegex)
+    const hostname = parsedUrl.hostname.toLowerCase().replace(/^www\./, '');
+    if (!TWITTER_HOSTS.includes(hostname)) {
       return null;
     }
 
@@ -134,5 +135,7 @@ export function isTweetLink(url: string): boolean {
     return false;
   }
 
-  return tweetLinkRegex.test(url.trim()) || isXInternalStatusUrl(url);
+  // No trimming: the value accepted here must be the exact value the
+  // ownership check (extractXHandle) sees, or padded links could skip it.
+  return tweetLinkRegex.test(url) || isXInternalStatusUrl(url);
 }
