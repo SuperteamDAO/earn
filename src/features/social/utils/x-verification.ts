@@ -2,12 +2,15 @@
  * Twitter handle utilities and validation
  */
 
-import { twitterUsernameRegex } from './regex';
+import { tweetLinkRegex, twitterUsernameRegex } from './regex';
 
 const TWITTER_HOSTS = ['twitter.com', 'x.com'];
 
 export const INVALID_X_STATUS_LINK_MESSAGE =
   'Invalid format. Please add a link with the format https://x.com/<your_handle>/status/<id>.';
+
+export const X_PROFILE_IN_TWEET_FIELD_MESSAGE =
+  'This looks like a profile link. Please add a link to a specific tweet: https://x.com/<your_handle>/status/<id>.';
 
 /**
  * Normalizes a Twitter handle
@@ -120,4 +123,16 @@ export function isHandleVerified(
 
   const normalizedHandle = normalizeXHandle(handle);
   return verifiedHandles.includes(normalizedHandle);
+}
+
+/**
+ * Checks whether a URL points to a specific tweet (status), as opposed to a
+ * profile or any other X page.
+ */
+export function isTweetLink(url: string): boolean {
+  if (!url || typeof url !== 'string') {
+    return false;
+  }
+
+  return tweetLinkRegex.test(url.trim()) || isXInternalStatusUrl(url);
 }

@@ -41,6 +41,7 @@ import {
   extractXHandle,
   INVALID_X_STATUS_LINK_MESSAGE,
   isHandleVerified,
+  isTweetLink,
   isXInternalStatusUrl,
   isXUrl,
 } from '@/features/social/utils/x-verification';
@@ -145,7 +146,9 @@ export const SubmissionDrawer = ({
       return false;
     }
 
-    if (!tweetValue || !isXUrl(tweetValue)) {
+    // Only ask for verification once the value is an actual tweet link, so a
+    // profile link gets the format error instead of a verify prompt.
+    if (!tweetValue || !isXUrl(tweetValue) || !isTweetLink(tweetValue)) {
       return false;
     }
 
@@ -177,7 +180,9 @@ export const SubmissionDrawer = ({
   }, [hasInvalidLinkStatusFormat, linkValue, user?.linkedTwitter]);
 
   const isTweetVerified = useMemo(() => {
-    if (!tweetValue || !isXUrl(tweetValue)) {
+    // A verified handle on a non-tweet link (e.g. a profile) must not show the
+    // green check next to a validation error.
+    if (!tweetValue || !isXUrl(tweetValue) || !isTweetLink(tweetValue)) {
       return false;
     }
 
