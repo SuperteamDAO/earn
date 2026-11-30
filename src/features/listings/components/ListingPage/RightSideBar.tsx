@@ -127,7 +127,7 @@ export function RightSideBar({
     return digitsInLargestString(consideringDigitsArray);
   }, [rewards, token, rewardAmount]);
 
-  const rewardBreakdown = getRewardBreakdown(Hackathon?.slug);
+  const rewardBreakdown = getRewardBreakdown(Hackathon?.slug, rewards);
 
   // Prizes that are partly in kind are shown in USD, not the payout token.
   const showUsdSymbolOnly = useMemo(() => {
