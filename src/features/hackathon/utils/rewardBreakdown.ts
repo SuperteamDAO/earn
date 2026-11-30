@@ -54,7 +54,7 @@ export function getPlaceRewardNotes(
       position,
       place.cash
         ? `${formatUsd(place.cash)} ${breakdown.cashToken} + ${place.inKind}`
-        : `${place.inKind}, no cash`,
+        : `${place.inKind} only`,
     ]),
   );
 }
