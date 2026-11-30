@@ -2,7 +2,7 @@
  * Twitter handle utilities and validation
  */
 
-import { tweetLinkRegex, twitterUsernameRegex } from './regex';
+import { tweetLinkRegex, twitterRegex, twitterUsernameRegex } from './regex';
 
 const TWITTER_HOSTS = ['twitter.com', 'x.com'];
 
@@ -138,4 +138,16 @@ export function isTweetLink(url: string): boolean {
   // No trimming: the value accepted here must be the exact value the
   // ownership check (extractXHandle) sees, or padded links could skip it.
   return tweetLinkRegex.test(url) || isXInternalStatusUrl(url);
+}
+
+/**
+ * Checks whether a URL is a bare X profile link (https://x.com/<handle>),
+ * with no further path such as /status/<id>.
+ */
+export function isXProfileUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') {
+    return false;
+  }
+
+  return twitterRegex.test(url);
 }

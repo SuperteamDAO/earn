@@ -11,6 +11,7 @@ import {
   isHandleVerified,
   isTweetLink,
   isXInternalStatusUrl,
+  isXProfileUrl,
   isXUrl,
   X_PROFILE_IN_TWEET_FIELD_MESSAGE,
 } from '@/features/social/utils/x-verification';
@@ -41,7 +42,7 @@ const submissionSchema = (
             if (isTweetLink(value)) return;
             ctx.addIssue({
               code: 'custom',
-              message: extractXHandle(value)
+              message: isXProfileUrl(value)
                 ? X_PROFILE_IN_TWEET_FIELD_MESSAGE
                 : 'Invalid tweet link',
             });
