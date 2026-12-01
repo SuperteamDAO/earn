@@ -191,7 +191,11 @@ export const DesktopNavbar = ({
                 <Link
                   href={`/earn/hackathon/${hackathon.slug}`}
                   key={hackathon.slug}
-                  className={cn('flex items-center py-2 font-medium', 'h-7')}
+                  className={cn(
+                    'flex items-center py-2 font-medium',
+                    'h-7',
+                    'border-b border-transparent text-sm text-slate-500 hover:text-slate-600 hover:no-underline',
+                  )}
                   prefetch={false}
                 >
                   <HackathonLogo
