@@ -1,9 +1,10 @@
-import { useLoginWithOAuth } from '@privy-io/react-auth';
+import { Captcha, useLoginWithOAuth, usePrivy } from '@privy-io/react-auth';
 import { useSetAtom } from 'jotai';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
 import { type Dispatch, type SetStateAction, useState } from 'react';
+import { toast } from 'sonner';
 
 import MdOutlineEmail from '@/components/icons/MdOutlineEmail';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ export const SignIn = ({
   const [isLoading, setIsLoading] = useState(false);
   const isMD = useBreakpoint('md');
   const setLoginEvent = useSetAtom(loginEventAtom);
+  const { ready } = usePrivy();
 
   const { initOAuth } = useLoginWithOAuth({
     onComplete: async ({ user, wasAlreadyAuthenticated }) => {
@@ -58,16 +60,31 @@ export const SignIn = ({
         setLoginEvent('fresh_login');
       }
     },
+    onError: (error) => {
+      console.error('Google sign-in failed:', error);
+      setIsLoading(false);
+      toast.error('Google sign-in failed. Please try again.');
+    },
   });
 
   const handleGmailSignIn = async () => {
     posthog.capture('google_auth');
     setIsLoading(true);
-    await initOAuth({ provider: 'google' });
+    try {
+      await initOAuth({ provider: 'google' });
+      // A successful redirect unloads this page. If the browser refuses the
+      // navigation, restore the button instead of leaving it stuck forever.
+      setIsLoading(false);
+    } catch (error) {
+      console.error('Failed to start Google sign-in:', error);
+      setIsLoading(false);
+      toast.error('Google sign-in failed. Please try again.');
+    }
   };
 
   return (
     <div>
+      <Captcha />
       <div className="px-6">
         <div>
           <div
@@ -83,7 +100,7 @@ export const SignIn = ({
                   className="ph-no-capture h-12 w-full font-medium"
                   size="lg"
                   onClick={handleGmailSignIn}
-                  disabled={isLoading}
+                  disabled={!ready || isLoading}
                 >
                   <GoogleIcon />
                   {isLoading ? (
