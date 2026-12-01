@@ -27,7 +27,7 @@ const REWARD_BREAKDOWNS = new Map<string, RewardBreakdown>([
     'long-tail',
     {
       cashToken: 'USDC',
-      footnote: 'Both are 1-year CoinGecko API plans.',
+      footnote: 'Both are 1-year Coingecko API plans.',
       places: {
         1: { cash: 3000, ...LITE_PLAN },
         2: { cash: 2000, ...LITE_PLAN },

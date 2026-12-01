@@ -38,7 +38,7 @@ const ACCESS_FORM_URL = 'https://tally.so/r/4arjxO';
 const TELEGRAM_URL = 'https://t.me/+uEoXo_kXpe84NjM9';
 const BUILDER_KIT_URL = 'https://faint-thicket-5vqq.here.now/';
 
-// CoinGecko brand palette (brand.coingecko.com/visual-identity/color),
+// Coingecko brand palette (brand.coingecko.com/visual-identity/color),
 // plus the paper, grid and prize yellow from the Long Tail key visual.
 const PAPER = '#FBF9F7';
 const GRID = '#F1EEEA';
@@ -96,7 +96,7 @@ export default function LongTail({ hackathon }: { hackathon: Hackathon }) {
         <>
           <meta name="twitter:image" content={OG_IMAGE} />
           <Meta
-            title="Long Tail: a CoinGecko API Hackathon on Solana | Superteam Earn"
+            title="Long Tail: a Coingecko API Hackathon on Solana | Superteam Earn"
             description="From Bitcoin to tokenized stocks: build on Solana with data that covers the long tail. $100,000+ in prizes across four tracks."
             canonical="https://superteam.fun/earn/hackathon/long-tail/"
             og={OG_IMAGE}
@@ -152,7 +152,7 @@ function Lockup({ className }: { className?: string }) {
     >
       <img
         src={`${ASSET_BASE}/coingecko-api.svg`}
-        alt="CoinGecko API"
+        alt="Coingecko API"
         width={1000}
         height={182}
         className="h-7 w-auto sm:h-9"
@@ -241,7 +241,7 @@ function Hero({
         </div>
 
         <p className="mt-4 max-w-[36rem] text-sm text-[#64748B]">
-          $25,000 in USDC plus one-year CoinGecko API plans worth $84,240,
+          $25,000 in USDC plus one-year Coingecko API plans worth $84,240,
           across four tracks and 20 winners.
         </p>
 
@@ -324,7 +324,7 @@ function CubeFigure() {
     <div className="relative mt-6 w-full max-w-[52rem] md:mt-4">
       <Image
         src={`${ASSET_BASE}/cubes.webp`}
-        alt="A CoinGecko cube and a Solana cube side by side"
+        alt="A Coingecko cube and a Solana cube side by side"
         width={747}
         height={597}
         priority
@@ -430,8 +430,8 @@ function PrizeSummary() {
         <p className="text-sm font-semibold">Prize Pool</p>
       </div>
       <div className="rounded-md bg-[#4BCC0017] px-5 py-4 text-[14px] leading-relaxed font-medium text-[#334155]">
-        A two-week Solana hackathon by CoinGecko API and Superteam. $25,000 in
-        USDC plus one-year CoinGecko API plans worth $84,240, across four tracks
+        A two-week Solana hackathon by Coingecko API and Superteam. $25,000 in
+        USDC plus one-year Coingecko API plans worth $84,240, across four tracks
         and 20 winners. Every registered builder gets free Analyst plan access:{' '}
         <a
           href={ACCESS_FORM_URL}
@@ -476,7 +476,7 @@ const TRACK_DESCRIPTIONS: { match: RegExp; description: string }[] = [
   {
     match: /agent/i,
     description:
-      'Agents that research, monitor, decide and act using live CoinGecko data.',
+      'Agents that research, monitor, decide and act using live Coingecko data.',
   },
   {
     match: /trading|financial/i,
@@ -491,7 +491,7 @@ const TRACK_DESCRIPTIONS: { match: RegExp; description: string }[] = [
 ];
 
 const DEFAULT_TRACK_DESCRIPTION =
-  'Build on Solana with CoinGecko market and onchain data.';
+  'Build on Solana with Coingecko market and onchain data.';
 
 function getTrackDescription(title: string): string {
   return (
@@ -560,7 +560,7 @@ const faqs: { question: string; answer: string }[] = [
   {
     question: 'Why is it called Long Tail?',
     answer:
-      'Most assets sit beyond the top 100 coins: millions of onchain tokens and pools, plus tokenized stocks, ETFs and commodities that now trade onchain. CoinGecko API covers that whole range, so you can build for the assets people actually hold and trade. And yes, geckos have long tails too.',
+      'Most assets sit beyond the top 100 coins: millions of onchain tokens and pools, plus tokenized stocks, ETFs and commodities that now trade onchain. Coingecko API covers that whole range, so you can build for the assets people actually hold and trade. And yes, geckos have long tails too.',
   },
   {
     question: 'Who can take part?',
@@ -569,7 +569,7 @@ const faqs: { question: string; answer: string }[] = [
   },
   {
     question: 'What API access do I get?',
-    answer: `Every registered builder gets a complimentary CoinGecko API key with Analyst plan access, free until 31 Dec. Fill in the ${LINK(ACCESS_FORM_URL, 'access form')} by 12 Dec and we'll email you your key.`,
+    answer: `Every registered builder gets a complimentary Coingecko API key with Analyst plan access, free until 31 Dec. Fill in the ${LINK(ACCESS_FORM_URL, 'access form')} by 12 Dec and we'll email you your key.`,
   },
   {
     question: 'Can I enter more than one track?',
@@ -587,7 +587,7 @@ const faqs: { question: string; answer: string }[] = [
   },
   {
     question: 'Where do I get help?',
-    answer: `Ask in the ${LINK(TELEGRAM_URL, 'builders Telegram group')}. For CoinGecko API technical questions, check the ${LINK('https://docs.coingecko.com/', 'CoinGecko API docs')} or email support@coingecko.com.`,
+    answer: `Ask in the ${LINK(TELEGRAM_URL, 'builders Telegram group')}. For Coingecko API technical questions, check the ${LINK('https://docs.coingecko.com/', 'Coingecko API docs')} or email support@coingecko.com.`,
   },
 ];
 
