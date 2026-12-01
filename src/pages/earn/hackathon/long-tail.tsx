@@ -1,5 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import {
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  Bot,
+  CandlestickChart,
+  type LucideIcon,
+  Smartphone,
+} from 'lucide-react';
 import type { GetServerSideProps } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -43,6 +51,7 @@ const BUILDER_KIT_URL = 'https://faint-thicket-5vqq.here.now/';
 const PAPER = '#FBF9F7';
 const GRID = '#F1EEEA';
 const GECKO_GREEN = '#4BCC00';
+const GECKO_INK = '#19412D';
 const PRIZE_YELLOW = '#FFD900';
 
 type HackathonPhase = 'upcoming' | 'open' | 'judging' | 'announced';
@@ -448,105 +457,96 @@ function PrizeSummary() {
 function Tracks({ tracks }: { tracks: TrackProps[] | undefined }) {
   return (
     <section id="tracks-section" className="mt-8 scroll-mt-20">
-      <h2 className="mb-4 text-base font-medium text-[#626262]">
-        Submission Tracks
-      </h2>
-      <div className="space-y-3">
-        {tracks?.map((track, index) => (
-          <LongTailTrackCard
-            key={track.slug}
-            track={track}
-            index={index}
-            description={getTrackDescription(track.title)}
-          />
+      <div className="mb-4 flex items-baseline justify-between gap-4">
+        <h2 className="text-base font-medium text-[#626262]">
+          Submission Tracks
+        </h2>
+        <span className="text-sm text-slate-500">5 winners per track</span>
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {tracks?.map((track) => (
+          <LongTailTrackCard key={track.slug} track={track} />
         ))}
       </div>
     </section>
   );
 }
 
-const TRACK_DESCRIPTIONS: { match: RegExp; description: string }[] = [
+const TRACK_META: {
+  match: RegExp;
+  icon: LucideIcon;
+}[] = [
   {
     match: /consumer/i,
-    description:
-      'Apps, wallets, widgets and payment flows that make crypto data useful to everyday people.',
+    icon: Smartphone,
   },
   {
     match: /agent/i,
-    description:
-      'Agents that research, monitor, decide and act using live Coingecko data.',
+    icon: Bot,
   },
   {
     match: /trading|financial/i,
-    description:
-      'Trading bots, backtesters and tools that help traders and treasuries find, size, execute and manage positions.',
+    icon: CandlestickChart,
   },
   {
     match: /analytics|media/i,
-    description:
-      'Dashboards, research and publishing tools that turn market data into insight people read and share.',
+    icon: BarChart3,
   },
 ];
 
-const DEFAULT_TRACK_DESCRIPTION =
-  'Build on Solana with Coingecko market and onchain data.';
+const DEFAULT_TRACK_META = {
+  icon: BarChart3,
+};
 
-function getTrackDescription(title: string): string {
+function getTrackMeta(title: string) {
   return (
-    TRACK_DESCRIPTIONS.find((track) => track.match.test(title))?.description ??
-    DEFAULT_TRACK_DESCRIPTION
+    TRACK_META.find((track) => track.match.test(title)) ?? DEFAULT_TRACK_META
   );
 }
 
-// Tile colours cycle through the key visual: gecko green, Solana purple.
-const TRACK_TILES = [
-  'linear-gradient(135deg, #D9F99D 0%, #4BCC00 100%)',
-  'linear-gradient(135deg, #C4B5FD 0%, #9945FF 100%)',
-  'linear-gradient(135deg, #A7F3D0 0%, #14B8A6 100%)',
-  'linear-gradient(135deg, #F5D0FE 0%, #C026D3 100%)',
-];
+// Listing titles repeat the hackathon and data source; the card drops both.
+function getShortTrackTitle(title: string) {
+  return title
+    .replace(/^Long Tail:\s*/i, '')
+    .replace(/\s+with Coingecko Data$/i, '');
+}
 
-function LongTailTrackCard({
-  track,
-  index,
-  description,
-}: {
-  track: TrackProps;
-  index: number;
-  description: string;
-}) {
+function LongTailTrackCard({ track }: { track: TrackProps }) {
+  const { icon: Icon } = getTrackMeta(track.title);
+
   return (
     <Link
       href={`/earn/listing/${track.slug}`}
-      className="grid grid-cols-[5.5rem_1fr] overflow-hidden rounded-md bg-[#F8F8F8] text-left shadow-[inset_0_0_0_1px_#F0F0F0] transition focus-visible:ring-2 focus-visible:ring-[#0D1217] focus-visible:ring-offset-2 active:bg-[#4BCC0022] sm:grid-cols-[8rem_1fr] [@media(hover:hover)]:hover:bg-[#4BCC0022]"
+      className="flex flex-col justify-between gap-4 rounded-lg border border-slate-200 p-3 transition-colors focus-visible:ring-2 focus-visible:ring-slate-900 focus-visible:ring-offset-2 focus-visible:outline-none md:p-4 [@media(hover:hover)]:hover:border-slate-300"
     >
-      <div
-        className="flex min-h-32 items-end p-3 font-mono text-2xl font-bold text-white/90 sm:text-3xl"
-        style={{ backgroundImage: TRACK_TILES[index % TRACK_TILES.length] }}
-        aria-hidden="true"
-      >
-        {String(index + 1).padStart(2, '0')}
-      </div>
-      <div className="flex min-h-32 flex-col justify-between px-4 py-4">
-        <div>
-          <h3 className="text-[12px] font-semibold text-[#0F172B] sm:text-sm">
-            {track.title}
-          </h3>
-          <p className="mt-2 text-[11px] leading-[1.25] text-[#62748E] sm:line-clamp-3 sm:text-xs sm:leading-relaxed">
-            {description}
-          </p>
+      <div className="flex items-center gap-3">
+        <div
+          aria-hidden="true"
+          className="flex size-12 shrink-0 items-center justify-center rounded md:size-14"
+          style={{ backgroundColor: '#4BCC0018', color: GECKO_INK }}
+        >
+          <Icon className="size-6" strokeWidth={1.75} />
         </div>
-        <p className="mt-4 text-right text-sm font-semibold text-[#0D1217]">
+        <div className="flex flex-col">
+          <h3 className="line-clamp-2 text-sm font-medium text-slate-900 md:text-base">
+            {getShortTrackTitle(track.title)}
+          </h3>
+          <span className="text-sm text-slate-500 md:text-base">
+            {track.sponsor.name}
+          </span>
+        </div>
+      </div>
+      <p className="flex items-baseline justify-end gap-1.5">
+        <span className="text-sm font-semibold text-slate-700 md:text-base">
           $
           {track.rewardAmount?.toLocaleString('en-US', {
-            minimumFractionDigits: 0,
             maximumFractionDigits: 0,
-          })}{' '}
-          <span className="font-semibold text-[#0D1217]/40">
-            in {track.token} and API plans
-          </span>
-        </p>
-      </div>
+          })}
+        </span>
+        <span className="text-sm font-semibold text-slate-400 md:text-base">
+          {track.token} + API plans
+        </span>
+      </p>
     </Link>
   );
 }
