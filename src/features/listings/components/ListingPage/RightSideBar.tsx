@@ -17,17 +17,14 @@ import { dayjs } from '@/utils/dayjs';
 import { formatNumberWithSuffix } from '@/utils/formatNumberWithSuffix';
 import { cleanRewardPrizes } from '@/utils/rank';
 
-import {
-  getPlaceRewardNotes,
-  getRewardBreakdown,
-  getTotalRewardNote,
-} from '@/features/hackathon/utils/rewardBreakdown';
+import { getRewardBreakdown } from '@/features/hackathon/utils/rewardBreakdown';
 import { RelatedListings } from '@/features/home/components/RelatedListings';
 
 import type { PublicListing } from '../../types';
 import { isDeadlineOver } from '../../utils/deadline';
 import { ApprovalStages } from '../Submission/ApprovalStages';
 import { SubmissionActionButton } from '../Submission/SubmissionActionButton';
+import { BreakdownPrizesList } from './BreakdownPrizesList';
 import { CompensationAmount } from './CompensationAmount';
 import { ExtraInfoSection } from './ExtraInfoSection';
 import { PrizesList } from './PrizesList';
@@ -199,30 +196,27 @@ export function RightSideBar({
                           {isProject ? 'Payment' : 'Total Prizes'}
                         </p>
                       </div>
-                      {rewardBreakdown && (
-                        <p className="mt-1 ml-6 text-xs font-medium text-slate-500">
-                          {getTotalRewardNote(rewardBreakdown)}
-                        </p>
-                      )}
                     </td>
                   </tr>
 
                   {!isProject && rewards && (
                     <tr>
                       <td className="p-0" colSpan={3}>
-                        <PrizesList
-                          widthPrize={widthOfPrize}
-                          totalReward={rewardAmount ?? 0}
-                          maxBonusSpots={maxBonusSpots ?? 0}
-                          token={!showUsdSymbolOnly ? token || '' : 'USD'}
-                          rewards={rewards}
-                          showUsdSymbol={showUsdSymbolOnly}
-                          placeNotes={
-                            rewardBreakdown
-                              ? getPlaceRewardNotes(rewardBreakdown)
-                              : undefined
-                          }
-                        />
+                        {rewardBreakdown ? (
+                          <BreakdownPrizesList
+                            rewards={rewards}
+                            breakdown={rewardBreakdown}
+                          />
+                        ) : (
+                          <PrizesList
+                            widthPrize={widthOfPrize}
+                            totalReward={rewardAmount ?? 0}
+                            maxBonusSpots={maxBonusSpots ?? 0}
+                            token={!showUsdSymbolOnly ? token || '' : 'USD'}
+                            rewards={rewards}
+                            showUsdSymbol={showUsdSymbolOnly}
+                          />
+                        )}
                       </td>
                     </tr>
                   )}
