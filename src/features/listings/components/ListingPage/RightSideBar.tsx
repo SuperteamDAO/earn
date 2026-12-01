@@ -17,6 +17,11 @@ import { dayjs } from '@/utils/dayjs';
 import { formatNumberWithSuffix } from '@/utils/formatNumberWithSuffix';
 import { cleanRewardPrizes } from '@/utils/rank';
 
+import {
+  getPlaceRewardNotes,
+  getRewardBreakdown,
+  getTotalRewardNote,
+} from '@/features/hackathon/utils/rewardBreakdown';
 import { RelatedListings } from '@/features/home/components/RelatedListings';
 
 import type { PublicListing } from '../../types';
@@ -122,10 +127,14 @@ export function RightSideBar({
     return digitsInLargestString(consideringDigitsArray);
   }, [rewards, token, rewardAmount]);
 
+  const rewardBreakdown = getRewardBreakdown(Hackathon?.slug, rewards, token);
+
+  // Prizes that are partly in kind are shown in USD, not the payout token.
   const showUsdSymbolOnly = useMemo(() => {
     if (listing?.Hackathon?.slug === 'mobius') return true;
+    if (rewardBreakdown) return true;
     else return false;
-  }, [listing]);
+  }, [listing, rewardBreakdown]);
 
   const widthOfPrize = useMemo(() => {
     let calculateWidthOfPrize: string | number = largestDigits - 0.75;
@@ -190,6 +199,11 @@ export function RightSideBar({
                           {isProject ? 'Payment' : 'Total Prizes'}
                         </p>
                       </div>
+                      {rewardBreakdown && (
+                        <p className="mt-1 ml-6 text-xs font-medium text-slate-500">
+                          {getTotalRewardNote(rewardBreakdown)}
+                        </p>
+                      )}
                     </td>
                   </tr>
 
@@ -203,6 +217,11 @@ export function RightSideBar({
                           token={!showUsdSymbolOnly ? token || '' : 'USD'}
                           rewards={rewards}
                           showUsdSymbol={showUsdSymbolOnly}
+                          placeNotes={
+                            rewardBreakdown
+                              ? getPlaceRewardNotes(rewardBreakdown)
+                              : undefined
+                          }
                         />
                       </td>
                     </tr>
