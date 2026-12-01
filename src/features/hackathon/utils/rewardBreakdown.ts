@@ -42,16 +42,19 @@ const REWARD_BREAKDOWNS = new Map<string, RewardBreakdown>([
 
 const formatUsd = (amount: number) => `$${amount.toLocaleString('en-US')}`;
 
-// Only returns a breakdown when the listing's stored prizes match it place for
-// place, so the notes can never contradict the amounts shown beside them.
+// Only returns a breakdown when the listing's token and stored prizes match it
+// place for place, so the notes can never contradict the amounts shown beside them.
 export function getRewardBreakdown(
   hackathonSlug: string | null | undefined,
   rewards: { readonly [rank: number]: number } | null | undefined,
+  token: string | null | undefined,
 ): RewardBreakdown | undefined {
   const breakdown = hackathonSlug
     ? REWARD_BREAKDOWNS.get(hackathonSlug)
     : undefined;
-  if (!breakdown || !rewards) return undefined;
+  if (!breakdown || !rewards || token !== breakdown.cashToken) {
+    return undefined;
+  }
 
   const stored = Object.entries(rewards);
   const matches =
