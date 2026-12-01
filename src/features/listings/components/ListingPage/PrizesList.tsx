@@ -30,7 +30,6 @@ export function PrizesList({
   totalReward,
   widthPrize,
   showUsdSymbol,
-  placeNotes,
 }: {
   rewards: Rewards;
   token: string;
@@ -38,8 +37,6 @@ export function PrizesList({
   totalReward: number;
   widthPrize: string;
   showUsdSymbol?: boolean;
-  // Optional line under a place, keyed by position, e.g. what a prize is made of.
-  placeNotes?: Record<string, string>;
 }) {
   const iterableRewards: [string, number][] = Object.entries(rewards);
   const [visibleRewards, setVisibleRewards] =
@@ -84,40 +81,33 @@ export function PrizesList({
             <div className="h-full w-full" />
           </div>
 
-          <div className="flex min-w-0 flex-col">
-            <div className="flex shrink-0 gap-2 text-lg md:text-xl">
-              <div
-                className={cn(
-                  'ml-auto flex gap-1 font-semibold whitespace-nowrap',
-                )}
-                style={{
-                  width: widthPrize,
-                }}
-              >
-                <p className="ml-auto">
-                  {!seeAll && visibleRewards.length - 1 === index && '+'}
-                  {showUsdSymbol && '$'}
-                  {formatNumberWithSuffix(step[1], 2, true)}
-                </p>
-                <p className="font-semibold text-slate-400">{token}</p>
-              </div>
-              <LabelOrAction
-                setSeeAll={setSeeAll}
-                step={step}
-                maxBonusSpots={maxBonusSpots}
-                seeAll={seeAll}
-                index={index}
-                needsCollapse={
-                  iterableRewards.length > 6 &&
-                  visibleRewards.length - 1 === index
-                }
-              />
-            </div>
-            {placeNotes?.[step[0]] && (
-              <p className="text-xs font-medium text-slate-500">
-                {placeNotes[step[0]]}
+          <div className="flex shrink-0 gap-2 text-lg md:text-xl">
+            <div
+              className={cn(
+                'ml-auto flex gap-1 font-semibold whitespace-nowrap',
+              )}
+              style={{
+                width: widthPrize,
+              }}
+            >
+              <p className="ml-auto">
+                {!seeAll && visibleRewards.length - 1 === index && '+'}
+                {showUsdSymbol && '$'}
+                {formatNumberWithSuffix(step[1], 2, true)}
               </p>
-            )}
+              <p className="font-semibold text-slate-400">{token}</p>
+            </div>
+            <LabelOrAction
+              setSeeAll={setSeeAll}
+              step={step}
+              maxBonusSpots={maxBonusSpots}
+              seeAll={seeAll}
+              index={index}
+              needsCollapse={
+                iterableRewards.length > 6 &&
+                visibleRewards.length - 1 === index
+              }
+            />
           </div>
 
           {index !== visibleRewards.length - 1 && (

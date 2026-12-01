@@ -15,7 +15,7 @@ import { type ParentSkills } from '@/interface/skills';
 import { cn } from '@/utils/cn';
 import { dayjs } from '@/utils/dayjs';
 import { formatNumberWithSuffix } from '@/utils/formatNumberWithSuffix';
-import { cleanRewardPrizes } from '@/utils/rank';
+import { cleanRewardPrizes, nthLabelGenerator } from '@/utils/rank';
 
 import {
   getPlaceRewardNotes,
@@ -217,17 +217,31 @@ export function RightSideBar({
                           token={!showUsdSymbolOnly ? token || '' : 'USD'}
                           rewards={rewards}
                           showUsdSymbol={showUsdSymbolOnly}
-                          placeNotes={
-                            rewardBreakdown
-                              ? getPlaceRewardNotes(rewardBreakdown)
-                              : undefined
-                          }
                         />
                       </td>
                     </tr>
                   )}
                 </tbody>
               </table>
+              {!isProject && rewardBreakdown && (
+                <div className="mt-5 rounded-md bg-slate-50 px-3 py-2.5 text-xs">
+                  <p className="font-semibold text-slate-600">
+                    What each prize includes
+                  </p>
+                  <ul className="mt-1.5 flex flex-col gap-1">
+                    {Object.entries(getPlaceRewardNotes(rewardBreakdown)).map(
+                      ([position, note]) => (
+                        <li key={position} className="flex gap-2">
+                          <span className="w-7 shrink-0 font-medium text-slate-600">
+                            {nthLabelGenerator(Number(position), true)}
+                          </span>
+                          <span className="text-slate-500">{note}</span>
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
           <div className="w-full border-b border-slate-100" />
