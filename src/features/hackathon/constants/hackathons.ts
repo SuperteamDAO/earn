@@ -1,11 +1,15 @@
 export const HACKATHONS: {
   label: string;
   slug: string;
+  /** Cloudinary asset path, or a `/`-rooted path served from `public/`. */
   logo: string;
+  /** Set when `logo` is served from `public/` rather than Cloudinary. */
+  isLocalLogo?: boolean;
 }[] = [
   {
-    label: "Crypto World's Fair",
-    slug: 'crypto-worlds-fair',
-    logo: '/hackathon/crypto-world-fair/logo.png',
+    label: 'Long Tail',
+    slug: 'long-tail',
+    logo: '/assets/hackathon/long-tail/logo.svg',
+    isLocalLogo: true,
   },
 ];

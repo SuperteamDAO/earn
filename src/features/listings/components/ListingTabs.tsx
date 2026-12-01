@@ -1,6 +1,6 @@
-import { ExternalImage } from '@/components/ui/cloudinary-image';
 import { cn } from '@/utils/cn';
 
+import { HackathonLogo } from '@/features/hackathon/components/HackathonLogo';
 import { HACKATHONS } from '@/features/hackathon/constants/hackathons';
 
 import { type ListingContext, type ListingTab } from '../hooks/useListings';
@@ -80,9 +80,8 @@ export const ListingTabs = ({
               )
             }
           >
-            <ExternalImage
-              src={hackathon.logo}
-              alt={hackathon.label}
+            <HackathonLogo
+              hackathon={hackathon}
               className="my-[0.10rem] h-3 scale-90 object-contain"
             />
           </ListingTabTrigger>
