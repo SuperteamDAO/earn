@@ -168,7 +168,7 @@ export const MobileDrawer = ({
             <NavItem
               key={hackathon.slug}
               label={
-                <div className="relateive flex translate-x-1.75 items-center gap-2">
+                <div className="flex items-center gap-2">
                   <HackathonLogo
                     hackathon={hackathon}
                     className="h-6 scale-100 p-1"
