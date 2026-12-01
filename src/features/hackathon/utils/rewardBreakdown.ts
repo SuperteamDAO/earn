@@ -10,25 +10,24 @@ interface PlaceBreakdown {
 
 interface RewardBreakdown {
   readonly cashToken: string;
-  readonly inKindSummary: string;
+  readonly footnote: string;
   readonly places: Readonly<Record<string, PlaceBreakdown>>;
 }
 
-const LITE_PLAN = {
-  inKind: '1-year CoinGecko API Lite plan',
-  inKindValue: 5988,
-} as const;
-const ANALYST_PLAN = {
-  inKind: '1-year CoinGecko API Analyst plan',
-  inKindValue: 1548,
-} as const;
+export interface PlaceRewardNote {
+  readonly cash?: string;
+  readonly rest: string;
+}
+
+const LITE_PLAN = { inKind: 'Lite plan', inKindValue: 5988 } as const;
+const ANALYST_PLAN = { inKind: 'Analyst plan', inKindValue: 1548 } as const;
 
 const REWARD_BREAKDOWNS = new Map<string, RewardBreakdown>([
   [
     'long-tail',
     {
       cashToken: 'USDC',
-      inKindSummary: '1-year CoinGecko API plans',
+      footnote: 'Both are 1-year CoinGecko API plans.',
       places: {
         1: { cash: 3000, ...LITE_PLAN },
         2: { cash: 2000, ...LITE_PLAN },
@@ -72,23 +71,22 @@ export function getRewardBreakdown(
   return matches ? breakdown : undefined;
 }
 
-export function getTotalRewardNote(breakdown: RewardBreakdown): string {
-  const cash = Object.values(breakdown.places).reduce(
-    (sum, place) => sum + place.cash,
-    0,
-  );
-  return `${formatUsd(cash)} in ${breakdown.cashToken} + ${breakdown.inKindSummary}`;
-}
-
-export function getPlaceRewardNotes(
+// e.g. { cash: '$3,000 USDC', rest: '+ Lite plan (worth $5,988)' }
+// or   { rest: 'Analyst plan only (worth $1,548)' }
+export function getPlaceRewardNote(
   breakdown: RewardBreakdown,
-): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(breakdown.places).map(([position, place]) => [
-      position,
-      place.cash > 0
-        ? `${formatUsd(place.cash)} ${breakdown.cashToken} + ${place.inKind}`
-        : `${place.inKind} only`,
-    ]),
-  );
+  position: string,
+): PlaceRewardNote | undefined {
+  if (!Object.prototype.hasOwnProperty.call(breakdown.places, position)) {
+    return undefined;
+  }
+  const place = breakdown.places[position];
+  if (!place) return undefined;
+  const worth = `(worth ${formatUsd(place.inKindValue)})`;
+  return place.cash > 0
+    ? {
+        cash: `${formatUsd(place.cash)} ${breakdown.cashToken}`,
+        rest: `+ ${place.inKind} ${worth}`,
+      }
+    : { rest: `${place.inKind} only ${worth}` };
 }
