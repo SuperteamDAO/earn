@@ -15,6 +15,7 @@ import {
   popupsShowedAtom,
 } from '@/features/conversion-popups/atoms';
 
+import { HomeLongTailHackathonBanner } from './LongTailHackathonBanner';
 import { HomeSponsorBanner } from './SponsorBanner';
 import { HomeTalentBanner } from './TalentBanner';
 
@@ -68,6 +69,9 @@ export function BannerCarousel({
       setApi={setCarouselApi}
     >
       <CarouselContent>
+        <CarouselItem>
+          <HomeLongTailHackathonBanner />
+        </CarouselItem>
         <CarouselItem>
           <HomeTalentBanner totalUsers={totalUsers} />
         </CarouselItem>

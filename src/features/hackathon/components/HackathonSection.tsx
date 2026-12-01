@@ -1,6 +1,5 @@
 import { AnimateChangeInHeight } from '@/components/shared/AnimateChangeInHeight';
 import { EmptySection } from '@/components/shared/EmptySection';
-import { ExternalImage } from '@/components/ui/cloudinary-image';
 
 import { ViewAllButton } from '@/features/listings/components/ViewAllButton';
 
@@ -13,6 +12,7 @@ import { HACKATHONS } from '../constants/hackathons';
 import { type HackathonContext, useHackathons } from '../hooks/useHackathons';
 import { useHackathonState } from '../hooks/useHackathonState';
 import { HackathonFilters } from './HackathonFilters';
+import { HackathonLogo } from './HackathonLogo';
 
 interface HackathonSectionProps {
   type: HackathonContext;
@@ -125,9 +125,8 @@ export const HackathonSection = ({ type }: HackathonSectionProps) => {
                 handleNameChange(hackathon.label, `${hackathon.slug}_navpill`)
               }
             >
-              <ExternalImage
-                src={hackathon.logo}
-                alt={hackathon.label}
+              <HackathonLogo
+                hackathon={hackathon}
                 className="h-3 w-auto object-contain"
               />
             </CategoryPill>

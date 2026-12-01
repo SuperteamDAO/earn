@@ -100,8 +100,6 @@ export default function LongTail({ hackathon }: { hackathon: Hackathon }) {
             description="From Bitcoin to tokenized stocks: build on Solana with data that covers the long tail. $100,000+ in prizes across four tracks."
             canonical="https://superteam.fun/earn/hackathon/long-tail/"
             og={OG_IMAGE}
-            // Unlisted until launch: remove so search engines can index it.
-            noIndex
           />
         </>
       }
