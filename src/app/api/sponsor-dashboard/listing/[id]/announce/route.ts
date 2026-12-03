@@ -21,6 +21,7 @@ import { BONUS_REWARD_POSITION } from '@/features/listing-builder/constants';
 import { calculateTotalPrizes } from '@/features/listing-builder/utils/rewards';
 import { type Rewards } from '@/features/listings/types';
 import { createPayment } from '@/features/listings/utils/createPayment';
+import { buildWinnersRecord } from '@/features/listings/utils/winnersRecord';
 
 export const maxDuration = 300;
 
@@ -213,13 +214,24 @@ export async function POST(
             ? listing?.deadline
             : dayjs().subtract(2, 'minute').toISOString();
 
+          const announcedAt = new Date().toISOString();
+          const winnersRecord = buildWinnersRecord({
+            listingId: id,
+            token: listing.token,
+            announcedAt,
+            rewards: updatedRewards as Record<string, number>,
+            winners,
+          });
+
           logger.debug('Updating bounty details with winner announcement');
           const updateResult = await prisma.bounties.updateMany({
             where: { id, isWinnersAnnounced: false },
             data: {
               isWinnersAnnounced: true,
               deadline,
-              winnersAnnouncedAt: new Date().toISOString(),
+              winnersAnnouncedAt: announcedAt,
+              winnersRecord: winnersRecord.record,
+              winnersRecordHash: winnersRecord.hash,
               rewards: updatedRewards,
               maxBonusSpots: updatedMaxBonusSpots,
               rewardAmount: updatedRewardAmount,
