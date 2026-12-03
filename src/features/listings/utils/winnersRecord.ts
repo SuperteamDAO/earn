@@ -18,7 +18,7 @@ export type WinnersRecord = {
   winners: Array<{
     submissionId: string;
     userId: string;
-    position: number;
+    position: number | null;
     reward: number | null;
   }>;
 };
@@ -44,17 +44,23 @@ export function buildWinnersRecord(input: {
   rewards: Record<string, number> | null | undefined;
   winners: Array<{ id: string; userId: string; winnerPosition: number | null }>;
 }): { record: WinnersRecord; hash: string } {
+  // Every winner goes in, including one without a numeric position (only
+  // reachable through a direct API call), so the hash commits to the full set.
   const winners = input.winners
-    .filter((w): w is { id: string; userId: string; winnerPosition: number } =>
-      typeof w.winnerPosition === 'number',
-    )
     .map((w) => ({
       submissionId: w.id,
       userId: w.userId,
-      position: w.winnerPosition,
-      reward: input.rewards?.[String(w.winnerPosition)] ?? null,
+      position: typeof w.winnerPosition === 'number' ? w.winnerPosition : null,
+      reward:
+        typeof w.winnerPosition === 'number'
+          ? (input.rewards?.[String(w.winnerPosition)] ?? null)
+          : null,
     }))
-    .sort((a, b) => a.position - b.position || a.submissionId.localeCompare(b.submissionId));
+    .sort(
+      (a, b) =>
+        (a.position ?? Number.MAX_SAFE_INTEGER) - (b.position ?? Number.MAX_SAFE_INTEGER) ||
+        a.submissionId.localeCompare(b.submissionId),
+    );
 
   const record: WinnersRecord = {
     version: WINNERS_RECORD_VERSION,
