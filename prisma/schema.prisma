@@ -63,6 +63,9 @@ model Bounties {
   SubscribeBounty    SubscribeBounty[]
   Hackathon          Hackathon?         @relation(fields: [hackathonId], references: [id])
   winnersAnnouncedAt DateTime?
+  /// Canonical record of the announced result and its SHA-256 (see features/listings/utils/winnersRecord.ts)
+  winnersRecord      Json?
+  winnersRecordHash  String?            @db.VarChar(64)
   Scouts             Scouts[]
   Comments           Comment[]
   discordMessageIds  Json?
