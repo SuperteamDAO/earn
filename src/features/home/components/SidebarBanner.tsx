@@ -51,11 +51,11 @@ function LongTailSidebarBanner({ className }: SidebarPosterProps) {
 
         <div className="relative z-10 flex h-full w-full flex-col px-4 pt-2 pb-5 text-black">
           <h2 className="mt-2 text-lg leading-[120%] font-semibold text-slate-800">
-            Are you a dev? We have prizes worth $100,000+ for you
+            Are you a dev? We have prizes worth $125,000+ for you
           </h2>
           <p className="mt-3 text-sm leading-[130%] text-slate-600 md:text-base">
             Build on Solana with Coingecko API data at the Long Tail hackathon.
-            Four tracks, 20 winners. Submissions close {LONG_TAIL.deadlineLabel}
+            Five tracks, 25 winners. Submissions close {LONG_TAIL.deadlineLabel}
             .
           </p>
 

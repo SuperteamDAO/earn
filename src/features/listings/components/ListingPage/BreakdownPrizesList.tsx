@@ -52,12 +52,22 @@ export function BreakdownPrizesList({
                 </p>
                 {note && (
                   <p className="text-xs text-slate-500">
-                    {note.cash && (
-                      <span className="font-semibold text-slate-900">
-                        {note.cash}{' '}
+                    {note.map((line, lineIndex) => (
+                      <span key={lineIndex} className="block">
+                        {line.map((segment, segmentIndex) =>
+                          segment.strong ? (
+                            <span
+                              key={segmentIndex}
+                              className="font-semibold text-slate-900"
+                            >
+                              {segment.text}
+                            </span>
+                          ) : (
+                            segment.text
+                          ),
+                        )}
                       </span>
-                    )}
-                    {note.rest}
+                    ))}
                   </p>
                 )}
               </div>
