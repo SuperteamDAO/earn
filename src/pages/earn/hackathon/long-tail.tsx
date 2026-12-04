@@ -476,6 +476,8 @@ function Tracks({ tracks }: { tracks: TrackProps[] | undefined }) {
 
 interface TrackMeta {
   icon: LucideIcon;
+  // A partner's mark shown in place of the icon.
+  logo?: { src: string; alt: string };
   // Non-cash parts of the prize, shown as chips after the cash token.
   prizeParts?: string[];
 }
@@ -484,6 +486,10 @@ const TRACK_META: (TrackMeta & { match: RegExp })[] = [
   {
     match: /seeker/i,
     icon: SmartphoneNfc,
+    logo: {
+      src: `${ASSET_BASE}/solana-mobile-mark.png`,
+      alt: 'Solana Mobile',
+    },
     prizeParts: ['Seekers', 'API plans'],
   },
   {
@@ -522,7 +528,11 @@ function getShortTrackTitle(title: string) {
 }
 
 function LongTailTrackCard({ track }: { track: TrackProps }) {
-  const { icon: Icon, prizeParts = ['API plans'] } = getTrackMeta(track.title);
+  const {
+    icon: Icon,
+    logo,
+    prizeParts = ['API plans'],
+  } = getTrackMeta(track.title);
   const prizeChips = [track.token, ...prizeParts].filter(Boolean);
 
   return (
@@ -536,7 +546,17 @@ function LongTailTrackCard({ track }: { track: TrackProps }) {
           className="flex size-12 shrink-0 items-center justify-center rounded md:size-14"
           style={{ backgroundColor: '#4BCC0018', color: GECKO_INK }}
         >
-          <Icon className="size-6" strokeWidth={1.75} />
+          {logo ? (
+            <img
+              src={logo.src}
+              alt={logo.alt}
+              width={194}
+              height={164}
+              className="h-5 w-auto md:h-6"
+            />
+          ) : (
+            <Icon className="size-6" strokeWidth={1.75} />
+          )}
         </div>
         <div className="flex flex-col">
           <h3 className="line-clamp-2 text-sm font-medium text-slate-900 md:text-base">
