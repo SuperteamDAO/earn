@@ -476,15 +476,15 @@ function Tracks({ tracks }: { tracks: TrackProps[] | undefined }) {
 
 interface TrackMeta {
   icon: LucideIcon;
-  // What the card lists after the cash token, e.g. "USDC + API plans".
-  prizeSuffix?: string;
+  // Non-cash parts of the prize, shown as chips after the cash token.
+  prizeParts?: string[];
 }
 
 const TRACK_META: (TrackMeta & { match: RegExp })[] = [
   {
     match: /seeker/i,
     icon: SmartphoneNfc,
-    prizeSuffix: 'Seekers + API plans',
+    prizeParts: ['Seekers', 'API plans'],
   },
   {
     match: /consumer/i,
@@ -522,7 +522,8 @@ function getShortTrackTitle(title: string) {
 }
 
 function LongTailTrackCard({ track }: { track: TrackProps }) {
-  const { icon: Icon, prizeSuffix = 'API plans' } = getTrackMeta(track.title);
+  const { icon: Icon, prizeParts = ['API plans'] } = getTrackMeta(track.title);
+  const prizeChips = [track.token, ...prizeParts].filter(Boolean);
 
   return (
     <Link
@@ -546,17 +547,27 @@ function LongTailTrackCard({ track }: { track: TrackProps }) {
           </span>
         </div>
       </div>
-      <p className="flex items-baseline justify-end gap-1.5">
-        <span className="text-sm font-semibold text-slate-700 md:text-base">
+      <div className="flex items-center justify-between gap-3">
+        <ul
+          aria-label="Prizes include"
+          className="flex min-w-0 flex-wrap gap-1"
+        >
+          {prizeChips.map((chip) => (
+            <li
+              key={chip}
+              className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600"
+            >
+              {chip}
+            </li>
+          ))}
+        </ul>
+        <span className="shrink-0 text-sm font-semibold text-slate-700 md:text-base">
           $
           {track.rewardAmount?.toLocaleString('en-US', {
             maximumFractionDigits: 0,
           })}
         </span>
-        <span className="text-sm font-semibold text-slate-400 md:text-base">
-          {track.token} + {prizeSuffix}
-        </span>
-      </p>
+      </div>
     </Link>
   );
 }
