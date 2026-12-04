@@ -13,9 +13,6 @@ interface PlaceBreakdown {
 interface RewardBreakdown {
   readonly cashToken: string;
   readonly footnote: string;
-  // Stacked notes put each part of a prize on its own line with its worth;
-  // otherwise the parts share one line.
-  readonly stacked?: boolean;
   readonly places: Readonly<Record<string, PlaceBreakdown>>;
 }
 
@@ -25,8 +22,10 @@ export type PlaceRewardNote = readonly (readonly {
   readonly strong?: boolean;
 }[])[];
 
-const LITE_PLAN = { inKind: 'Lite plan', inKindValue: 5988 } as const;
-const ANALYST_PLAN = { inKind: 'Analyst plan', inKindValue: 1548 } as const;
+const YEAR_LITE_PLAN = {
+  inKind: '1-year Lite plan',
+  inKindValue: 5988,
+} as const;
 const YEAR_ANALYST_PLAN = {
   inKind: '1-year Analyst plan',
   inKindValue: 1548,
@@ -50,19 +49,18 @@ const REWARD_BREAKDOWNS = new Map<string, readonly RewardBreakdown[]>([
     [
       {
         cashToken: 'USDC',
-        footnote: 'Both are 1-year Coingecko API plans.',
+        footnote: 'Plans are Coingecko API plans.',
         places: {
-          1: { cash: 3000, ...LITE_PLAN },
-          2: { cash: 2000, ...LITE_PLAN },
-          3: { cash: 1250, ...LITE_PLAN },
-          4: { cash: 0, ...ANALYST_PLAN },
-          5: { cash: 0, ...ANALYST_PLAN },
+          1: { cash: 3000, ...YEAR_LITE_PLAN },
+          2: { cash: 2000, ...YEAR_LITE_PLAN },
+          3: { cash: 1250, ...YEAR_LITE_PLAN },
+          4: { cash: 0, ...YEAR_ANALYST_PLAN },
+          5: { cash: 0, ...YEAR_ANALYST_PLAN },
         },
       },
       {
         cashToken: 'USDC',
         footnote: 'Plans are Coingecko API Analyst plans.',
-        stacked: true,
         places: {
           1: { cash: 3000, extras: seekers(3), ...YEAR_ANALYST_PLAN },
           2: { cash: 2000, extras: seekers(2), ...YEAR_ANALYST_PLAN },
@@ -115,9 +113,9 @@ export function getRewardBreakdown(
   );
 }
 
-// Inline, e.g. "**$3,000 USDC** + Lite plan (worth $5,988)" or
-// "Analyst plan only (worth $1,548)". Stacked, one part per line, e.g.
-// "**$3,000 USDC**" / "+ 3 Seekers (worth $1,500)" / "+ 1-year Analyst plan (worth $1,548)".
+// One part per line, each with its worth, e.g.
+// "**$3,000 USDC**" / "+ 3 Seekers (worth $1,500)" / "+ 1-year Analyst plan (worth $1,548)",
+// or, with no cash, "1-year Analyst plan (worth $1,548)".
 export function getPlaceRewardNote(
   breakdown: RewardBreakdown,
   position: string,
@@ -129,46 +127,25 @@ export function getPlaceRewardNote(
   if (!place) return undefined;
 
   const worth = (value: number) => `(worth ${formatUsd(value)})`;
-  const cash =
+  const lines: { text: string; strong?: boolean }[][] =
     place.cash > 0
-      ? {
-          text: `${formatUsd(place.cash)} ${breakdown.cashToken}`,
-          strong: true,
-        }
-      : undefined;
-
-  if (breakdown.stacked) {
-    const parts = [
-      ...(place.extras
-        ? [`${place.extras.label} ${worth(place.extras.value)}`]
-        : []),
-      `${place.inKind} ${worth(place.inKindValue)}`,
-    ];
-    const lines: { text: string; strong?: boolean }[][] = cash ? [[cash]] : [];
-    parts.forEach((part, index) => {
-      const joined = lines.length > 0 || index > 0 ? `+ ${part}` : part;
-      lines.push([{ text: joined }]);
-    });
-    return lines;
-  }
-
-  // Non-breaking spaces keep the plan and its worth together if the line wraps.
-  const keepTogether = (text: string) => text.replaceAll(' ', '\u00a0');
-  if (cash) {
-    return [
-      [
-        cash,
-        {
-          text: ` + ${keepTogether(`${place.inKind} ${worth(place.inKindValue)}`)}`,
-        },
-      ],
-    ];
-  }
-  return [
-    [
-      {
-        text: keepTogether(`${place.inKind} only ${worth(place.inKindValue)}`),
-      },
-    ],
+      ? [
+          [
+            {
+              text: `${formatUsd(place.cash)} ${breakdown.cashToken}`,
+              strong: true,
+            },
+          ],
+        ]
+      : [];
+  const parts = [
+    ...(place.extras
+      ? [`${place.extras.label} ${worth(place.extras.value)}`]
+      : []),
+    `${place.inKind} ${worth(place.inKindValue)}`,
   ];
+  for (const part of parts) {
+    lines.push([{ text: lines.length > 0 ? `+ ${part}` : part }]);
+  }
+  return lines;
 }
