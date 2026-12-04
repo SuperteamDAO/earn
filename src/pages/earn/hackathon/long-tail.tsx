@@ -7,6 +7,7 @@ import {
   CandlestickChart,
   type LucideIcon,
   Smartphone,
+  SmartphoneNfc,
 } from 'lucide-react';
 import type { GetServerSideProps } from 'next';
 import Image from 'next/image';
@@ -106,7 +107,7 @@ export default function LongTail({ hackathon }: { hackathon: Hackathon }) {
           <meta name="twitter:image" content={OG_IMAGE} />
           <Meta
             title="Long Tail: a Coingecko API Hackathon on Solana | Superteam Earn"
-            description="From Bitcoin to tokenized stocks: build on Solana with data that covers the long tail. $100,000+ in prizes across four tracks."
+            description="From Bitcoin to tokenized stocks: build on Solana with data that covers the long tail. $125,000+ in prizes across five tracks."
             canonical="https://superteam.fun/earn/hackathon/long-tail/"
             og={OG_IMAGE}
           />
@@ -237,7 +238,7 @@ function Hero({
               Prize pool worth
             </p>
             <p className="font-mono text-3xl font-bold tracking-[-0.03em] tabular-nums sm:text-4xl">
-              $100,000+
+              $125,000+
             </p>
           </div>
           <KeyFact
@@ -248,8 +249,8 @@ function Hero({
         </div>
 
         <p className="mt-4 max-w-[36rem] text-sm text-[#64748B]">
-          $25,000 in USDC plus one-year Coingecko API plans worth $84,240,
-          across four tracks and 20 winners.
+          $31,250 in USDC, Coingecko API plans worth $90,432 and 8 Seeker
+          phones, across five tracks and 25 winners.
         </p>
 
         <div className="mt-8 flex w-full flex-col items-center justify-center gap-3 sm:w-auto sm:flex-row">
@@ -431,15 +432,16 @@ function PrizeSummary() {
     <section className="flex flex-col gap-1 overflow-hidden text-[#0D1217]">
       <div className="flex items-center justify-between rounded-md bg-[#4BCC0017] px-5 py-4">
         <p className="text-2xl font-extrabold">
-          $100,000+{' '}
+          $125,000+{' '}
           <span className="text-xl font-medium text-[#0D1217]/60">USD</span>
         </p>
         <p className="text-sm font-semibold">Prize Pool</p>
       </div>
       <div className="rounded-md bg-[#4BCC0017] px-5 py-4 text-[14px] leading-relaxed font-medium text-[#334155]">
-        A two-week Solana hackathon by Coingecko API and Superteam. $25,000 in
-        USDC plus one-year Coingecko API plans worth $84,240, across four tracks
-        and 20 winners. Every registered builder gets free Analyst plan access:{' '}
+        A two-week Solana hackathon by Coingecko API and Superteam. $31,250 in
+        USDC, Coingecko API plans worth $90,432 and 8 Seeker phones, across five
+        tracks and 25 winners. Every registered builder gets free Analyst plan
+        access:{' '}
         <a
           href={ACCESS_FORM_URL}
           target="_blank"
@@ -472,10 +474,18 @@ function Tracks({ tracks }: { tracks: TrackProps[] | undefined }) {
   );
 }
 
-const TRACK_META: {
-  match: RegExp;
+interface TrackMeta {
   icon: LucideIcon;
-}[] = [
+  // What the card lists after the cash token, e.g. "USDC + API plans".
+  prizeSuffix?: string;
+}
+
+const TRACK_META: (TrackMeta & { match: RegExp })[] = [
+  {
+    match: /seeker/i,
+    icon: SmartphoneNfc,
+    prizeSuffix: 'Seekers + API plans',
+  },
   {
     match: /consumer/i,
     icon: Smartphone,
@@ -494,7 +504,7 @@ const TRACK_META: {
   },
 ];
 
-const DEFAULT_TRACK_META = {
+const DEFAULT_TRACK_META: TrackMeta = {
   icon: BarChart3,
 };
 
@@ -512,7 +522,7 @@ function getShortTrackTitle(title: string) {
 }
 
 function LongTailTrackCard({ track }: { track: TrackProps }) {
-  const { icon: Icon } = getTrackMeta(track.title);
+  const { icon: Icon, prizeSuffix = 'API plans' } = getTrackMeta(track.title);
 
   return (
     <Link
@@ -544,7 +554,7 @@ function LongTailTrackCard({ track }: { track: TrackProps }) {
           })}
         </span>
         <span className="text-sm font-semibold text-slate-400 md:text-base">
-          {track.token} + API plans
+          {track.token} + {prizeSuffix}
         </span>
       </p>
     </Link>

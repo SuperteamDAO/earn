@@ -50,7 +50,7 @@ export function HomeLongTailHackathonBanner() {
         Long Tail: build on Solana with Coingecko data
       </h1>
       <p className="relative z-10 mt-2.5 max-w-[14rem] text-sm leading-[130%] text-[#475569] min-[480px]:max-w-[19rem] md:mt-3 md:max-w-[24rem] md:text-lg">
-        $100K+ in prizes across four tracks. Submissions close{' '}
+        $125K+ in prizes across five tracks. Submissions close{' '}
         {LONG_TAIL.deadlineLabel}.
       </p>
       <div className="relative z-10 mt-auto flex pt-4">
