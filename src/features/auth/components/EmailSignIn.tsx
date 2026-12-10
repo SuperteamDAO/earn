@@ -1,8 +1,8 @@
-import { useLoginWithEmail } from '@privy-io/react-auth';
+import { useLoginWithEmail, usePrivy } from '@privy-io/react-auth';
 import { useSetAtom } from 'jotai';
 import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,8 @@ import {
 import { cn } from '@/utils/cn';
 
 import { loginEventAtom } from '../atoms';
+import { usePrivyAuth } from '../context/PrivyAuthContext';
+import { classifyPrivyAuthError } from '../utils/authErrors';
 import { checkEmailValidity, validateEmailRegex } from '../utils/email';
 import { handleUserCreation } from '../utils/handleUserCreation';
 
@@ -31,6 +33,8 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
 
   const router = useRouter();
   const setLoginEvent = useSetAtom(loginEventAtom);
+  const { ready } = usePrivy();
+  const { captchaStatus, ensureFreshCaptcha, resetCaptcha } = usePrivyAuth();
 
   const { state, sendCode, loginWithCode } = useLoginWithEmail({
     onComplete: async ({ user, wasAlreadyAuthenticated }) => {
@@ -43,11 +47,12 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
         setLoginEvent('fresh_login');
       }
     },
-    onError: () => {
-      setEmailError('Authentication failed. Please try again.');
-      setIsLoading(false);
-    },
   });
+
+  // Always point to the latest sendCode closure so awaiting ensureFreshCaptcha()
+  // invokes sendCode bound to the remounted Captcha state.
+  const sendCodeRef = useRef(sendCode);
+  sendCodeRef.current = sendCode;
 
   const handleEmailChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const emailInput = e.target.value.trim();
@@ -57,33 +62,62 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
   };
 
   const handleEmailSignIn = async () => {
+    if (!ready || isLoading) return;
+
     setIsLoading(true);
     setHasAttemptedSubmit(true);
     setEmailError('');
 
-    if (isEmailValid) {
-      try {
-        const isValidEmail = await checkEmailValidity(email);
-        if (isValidEmail) {
-          posthog.capture('email OTP_auth');
-          localStorage.setItem('emailForSignIn', email);
-          await sendCode({ email });
-        } else {
-          setIsLoading(false);
-          setEmailError(
-            'This email address appears to be invalid or needs to be whitelisted. Please check and try again.',
-          );
-        }
-      } catch (error) {
-        setIsLoading(false);
-        console.error('Error during email validation:', error);
-        setEmailError(
-          'An error occurred while validating your email. Please try again later.',
-        );
-      }
-    } else {
+    if (!isEmailValid) {
       setIsLoading(false);
       setEmailError('Please enter a valid email address.');
+      return;
+    }
+
+    let isValidEmail = false;
+    try {
+      isValidEmail = await checkEmailValidity(email);
+    } catch (error) {
+      setIsLoading(false);
+      console.error('Error during email validation:', error);
+      setEmailError(
+        'An error occurred while validating your email. Please try again later.',
+      );
+      return;
+    }
+
+    if (!isValidEmail) {
+      setIsLoading(false);
+      setEmailError(
+        'This email address appears to be invalid or needs to be whitelisted. Please check and try again.',
+      );
+      return;
+    }
+
+    posthog.capture('email OTP_auth');
+    localStorage.setItem('emailForSignIn', email);
+
+    try {
+      await ensureFreshCaptcha();
+      await sendCodeRef.current({ email });
+      setIsLoading(false);
+    } catch (error) {
+      const classified = classifyPrivyAuthError(error, 'email');
+      console.error('Failed to send email OTP:', error);
+      posthog.capture('auth_error', {
+        method: 'email',
+        stage: 'send_code',
+        error_code: classified.code,
+        raw_message: classified.rawMessage,
+        captcha_status: captchaStatus,
+      });
+      setIsLoading(false);
+      setEmailError(classified.userMessage);
+    } finally {
+      // Turnstile tokens are single-use and consumed by sendCode (loginWithCode
+      // does not use captcha). Remount immediately so retries or switching to
+      // Google never submit a spent or errored token.
+      resetCaptcha();
     }
   };
 
@@ -92,7 +126,18 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
     try {
       await loginWithCode({ code: value });
     } catch (error) {
-      setEmailError('Invalid code. Please try again.');
+      const classified = classifyPrivyAuthError(error, 'email');
+      posthog.capture('auth_error', {
+        method: 'email',
+        stage: 'verify_code',
+        error_code: classified.code,
+        raw_message: classified.rawMessage,
+      });
+      setEmailError(
+        classified.code === 'too_many_requests'
+          ? classified.userMessage
+          : 'Invalid code. Please try again.',
+      );
       setIsLoading(false);
     }
   };
@@ -158,7 +203,7 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
       </div>
       <Button
         className="ph-no-capture mt-3 h-12 w-full font-medium"
-        disabled={isLoading}
+        disabled={!ready || isLoading}
         onClick={handleEmailSignIn}
       >
         {isLoading ? <span>Loading...</span> : <span>Continue with Email</span>}

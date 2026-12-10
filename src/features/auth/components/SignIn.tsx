@@ -1,7 +1,5 @@
-import { Captcha, useLoginWithOAuth, usePrivy } from '@privy-io/react-auth';
-import { useSetAtom } from 'jotai';
+import { usePrivy } from '@privy-io/react-auth';
 import Link from 'next/link';
-import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
 import { type Dispatch, type SetStateAction, useState } from 'react';
 import { toast } from 'sonner';
@@ -13,8 +11,8 @@ import { TERMS_OF_USE } from '@/constants/TERMS_OF_USE';
 import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { GoogleIcon } from '@/svg/google';
 
-import { loginEventAtom } from '../atoms';
-import { handleUserCreation } from '../utils/handleUserCreation';
+import { usePrivyAuth } from '../context/PrivyAuthContext';
+import { classifyPrivyAuthError } from '../utils/authErrors';
 import { EmailSignIn } from './EmailSignIn';
 
 interface SigninProps {
@@ -30,61 +28,36 @@ export const SignIn = ({
   redirectTo,
   onSuccess,
 }: SigninProps) => {
-  const router = useRouter();
   const [isLoading, setIsLoading] = useState(false);
   const isMD = useBreakpoint('md');
-  const setLoginEvent = useSetAtom(loginEventAtom);
   const { ready } = usePrivy();
-
-  const { initOAuth } = useLoginWithOAuth({
-    onComplete: async ({ user, wasAlreadyAuthenticated }) => {
-      onSuccess?.();
-      await handleUserCreation(user.google?.email || '');
-
-      if (redirectTo) {
-        router.push(redirectTo);
-      } else {
-        const currentPath = router.asPath;
-        const url = new URL(window.location.origin + currentPath);
-
-        const privyParams = [
-          'privy_oauth_state',
-          'privy_oauth_provider',
-          'privy_oauth_code',
-        ];
-
-        privyParams.forEach((param) => url.searchParams.delete(param));
-        router.replace(url.toString());
-      }
-      if (!wasAlreadyAuthenticated) {
-        setLoginEvent('fresh_login');
-      }
-    },
-    onError: (error) => {
-      console.error('Google sign-in failed:', error);
-      setIsLoading(false);
-      toast.error('Google sign-in failed. Please try again.');
-    },
-  });
+  const { startGoogleOAuth, captchaStatus } = usePrivyAuth();
 
   const handleGmailSignIn = async () => {
     posthog.capture('google_auth');
     setIsLoading(true);
     try {
-      await initOAuth({ provider: 'google' });
+      await startGoogleOAuth({ redirectTo });
       // A successful redirect unloads this page. If the browser refuses the
       // navigation, restore the button instead of leaving it stuck forever.
       setIsLoading(false);
     } catch (error) {
+      const classified = classifyPrivyAuthError(error, 'google');
       console.error('Failed to start Google sign-in:', error);
+      posthog.capture('auth_error', {
+        method: 'google',
+        stage: 'init',
+        error_code: classified.code,
+        raw_message: classified.rawMessage,
+        captcha_status: captchaStatus,
+      });
       setIsLoading(false);
-      toast.error('Google sign-in failed. Please try again.');
+      toast.error(classified.userMessage);
     }
   };
 
   return (
     <div>
-      <Captcha />
       <div className="px-6">
         <div>
           <div

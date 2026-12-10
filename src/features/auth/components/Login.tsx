@@ -1,15 +1,12 @@
-import { useLoginWithOAuth } from '@privy-io/react-auth';
-import { useAtomValue, useSetAtom } from 'jotai';
+import { usePrivy } from '@privy-io/react-auth';
+import { useAtomValue } from 'jotai';
 import { ArrowLeft } from 'lucide-react';
-import { useRouter } from 'next/router';
 import { useCallback, useEffect, useState } from 'react';
 
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 
 import { popupTimeoutAtom } from '@/features/conversion-popups/atoms';
 
-import { loginEventAtom } from '../atoms';
-import { handleUserCreation } from '../utils/handleUserCreation';
 import { SignIn } from './SignIn';
 
 interface Props {
@@ -28,34 +25,15 @@ export const Login = ({
   redirectTo,
   hideOverlay,
 }: Props) => {
-  const router = useRouter();
   const [loginStep, setLoginStep] = useState(0);
   const popupTimeout = useAtomValue(popupTimeoutAtom);
-  const setLoginEvent = useSetAtom(loginEventAtom);
+  const { authenticated } = usePrivy();
 
-  useLoginWithOAuth({
-    onComplete: async ({ user, wasAlreadyAuthenticated }) => {
-      await handleUserCreation(user.google?.email || '');
-      if (redirectTo) {
-        router.push(redirectTo);
-      } else {
-        const currentPath = router.asPath;
-        const url = new URL(window.location.origin + currentPath);
-
-        const privyParams = [
-          'privy_oauth_state',
-          'privy_oauth_provider',
-          'privy_oauth_code',
-        ];
-        privyParams.forEach((param) => url.searchParams.delete(param));
-
-        router.replace(url.toString());
-      }
-      if (!wasAlreadyAuthenticated) {
-        setLoginEvent('fresh_login');
-      }
-    },
-  });
+  useEffect(() => {
+    if (isOpen && authenticated) {
+      onClose();
+    }
+  }, [isOpen, authenticated, onClose]);
 
   useEffect(() => {
     if (popupTimeout) {
