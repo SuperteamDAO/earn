@@ -2,12 +2,15 @@
  * Twitter handle utilities and validation
  */
 
-import { twitterUsernameRegex } from './regex';
+import { tweetLinkRegex, twitterRegex, twitterUsernameRegex } from './regex';
 
 const TWITTER_HOSTS = ['twitter.com', 'x.com'];
 
 export const INVALID_X_STATUS_LINK_MESSAGE =
   'Invalid format. Please add a link with the format https://x.com/<your_handle>/status/<id>.';
+
+export const X_PROFILE_IN_TWEET_FIELD_MESSAGE =
+  'This looks like a profile link. Please add a link to a specific tweet: https://x.com/<your_handle>/status/<id>.';
 
 /**
  * Normalizes a Twitter handle
@@ -37,8 +40,9 @@ export function extractXHandle(url: string): string | null {
     const urlWithProtocol = url.startsWith('http') ? url : `https://${url}`;
     const parsedUrl = new URL(urlWithProtocol);
 
-    // Check if host is supported
-    if (!TWITTER_HOSTS.includes(parsedUrl.hostname.toLowerCase())) {
+    // Check if host is supported (www. prefix is allowed, like tweetLinkRegex)
+    const hostname = parsedUrl.hostname.toLowerCase().replace(/^www\./, '');
+    if (!TWITTER_HOSTS.includes(hostname)) {
       return null;
     }
 
@@ -120,4 +124,30 @@ export function isHandleVerified(
 
   const normalizedHandle = normalizeXHandle(handle);
   return verifiedHandles.includes(normalizedHandle);
+}
+
+/**
+ * Checks whether a URL points to a specific tweet (status), as opposed to a
+ * profile or any other X page.
+ */
+export function isTweetLink(url: string): boolean {
+  if (!url || typeof url !== 'string') {
+    return false;
+  }
+
+  // No trimming: the value accepted here must be the exact value the
+  // ownership check (extractXHandle) sees, or padded links could skip it.
+  return tweetLinkRegex.test(url) || isXInternalStatusUrl(url);
+}
+
+/**
+ * Checks whether a URL is a bare X profile link (https://x.com/<handle>),
+ * with no further path such as /status/<id>.
+ */
+export function isXProfileUrl(url: string): boolean {
+  if (!url || typeof url !== 'string') {
+    return false;
+  }
+
+  return twitterRegex.test(url);
 }
