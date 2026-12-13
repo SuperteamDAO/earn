@@ -15,6 +15,7 @@ import { cn } from '@/utils/cn';
 
 import { loginEventAtom } from '../atoms';
 import { usePrivyAuth } from '../context/PrivyAuthContext';
+import { reportAuthError } from '../utils/authAnalytics';
 import { classifyPrivyAuthError } from '../utils/authErrors';
 import { checkEmailValidity, validateEmailRegex } from '../utils/email';
 import { handleUserCreation } from '../utils/handleUserCreation';
@@ -98,22 +99,19 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
     localStorage.setItem('emailForSignIn', email);
 
     try {
-      await ensureFreshCaptcha();
+      if (!(await ensureFreshCaptcha())) return;
       await sendCodeRef.current({ email });
-      setIsLoading(false);
     } catch (error) {
       const classified = classifyPrivyAuthError(error, 'email');
       console.error('Failed to send email OTP:', error);
-      posthog.capture('auth_error', {
+      reportAuthError(classified, {
         method: 'email',
         stage: 'send_code',
-        error_code: classified.code,
-        raw_message: classified.rawMessage,
         captcha_status: captchaStatus,
       });
-      setIsLoading(false);
       setEmailError(classified.userMessage);
     } finally {
+      setIsLoading(false);
       // Turnstile tokens are single-use and consumed by sendCode (loginWithCode
       // does not use captcha). Remount immediately so retries or switching to
       // Google never submit a spent or errored token.
@@ -127,11 +125,9 @@ export const EmailSignIn = ({ redirectTo, onSuccess }: LoginProps) => {
       await loginWithCode({ code: value });
     } catch (error) {
       const classified = classifyPrivyAuthError(error, 'email');
-      posthog.capture('auth_error', {
+      reportAuthError(classified, {
         method: 'email',
         stage: 'verify_code',
-        error_code: classified.code,
-        raw_message: classified.rawMessage,
       });
       setEmailError(
         classified.code === 'too_many_requests'

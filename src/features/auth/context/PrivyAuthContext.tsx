@@ -1,9 +1,8 @@
 'use client';
 
-import { Captcha, useLoginWithOAuth, usePrivy } from '@privy-io/react-auth';
+import { useLoginWithOAuth, usePrivy } from '@privy-io/react-auth';
 import { useSetAtom } from 'jotai';
 import { useRouter } from 'next/router';
-import posthog from 'posthog-js';
 import {
   createContext,
   type ReactNode,
@@ -12,30 +11,29 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
+  type RefCallback,
 } from 'react';
 import { toast } from 'sonner';
 
 import { loginEventAtom } from '../atoms';
+import { reportAuthError } from '../utils/authAnalytics';
 import {
   classifyPrivyAuthError,
   getSafeRedirectPath,
 } from '../utils/authErrors';
 import { handleUserCreation } from '../utils/handleUserCreation';
-
-export type CaptchaStatus = 'idle' | 'verified' | 'error' | 'unsupported';
+import { type CaptchaStatus, useSignInCaptcha } from './useSignInCaptcha';
+export type { CaptchaStatus } from './useSignInCaptcha';
 
 interface PrivyAuthContextValue {
+  signInRef: RefCallback<HTMLDivElement>;
   captchaStatus: CaptchaStatus;
   resetCaptcha: () => void;
-  ensureFreshCaptcha: () => Promise<void>;
+  ensureFreshCaptcha: () => Promise<boolean>;
   startGoogleOAuth: (options?: { redirectTo?: string }) => Promise<void>;
 }
 
 const OAUTH_REDIRECT_STORAGE_KEY = 'earn:oauth_redirect_to';
-const MAX_CAPTCHA_AUTO_RETRIES = 2;
-const REMOUNT_PROPAGATION_DELAY_MS = 50;
-
 const PrivyAuthContext = createContext<PrivyAuthContextValue | null>(null);
 
 function saveOAuthRedirect(redirectTo?: string): void {
@@ -77,89 +75,8 @@ export function PrivyAuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const setLoginEvent = useSetAtom(loginEventAtom);
 
-  const [captchaKey, setCaptchaKey] = useState(0);
-  const [isRemountingCaptcha, setIsRemountingCaptcha] = useState(false);
-  const [captchaStatus, setCaptchaStatus] = useState<CaptchaStatus>('idle');
-
-  const captchaStatusRef = useRef<CaptchaStatus>('idle');
-  const isRemountingRef = useRef(false);
-  const shouldRenderCaptchaRef = useRef(false);
-  const autoRetriesRef = useRef(0);
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const remountWaitersRef = useRef<Array<() => void>>([]);
-
-  const shouldRenderCaptcha = ready && !authenticated;
-  shouldRenderCaptchaRef.current = shouldRenderCaptcha;
-  captchaStatusRef.current = captchaStatus;
-  isRemountingRef.current = isRemountingCaptcha;
-
-  const clearRetryTimer = useCallback(() => {
-    if (retryTimerRef.current !== null) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-  }, []);
-
-  const resetCaptcha = useCallback(() => {
-    clearRetryTimer();
-    autoRetriesRef.current = 0;
-    captchaStatusRef.current = 'idle';
-    setCaptchaStatus('idle');
-    if (!shouldRenderCaptchaRef.current) return;
-    isRemountingRef.current = true;
-    setIsRemountingCaptcha(true);
-  }, [clearRetryTimer]);
-
-  const ensureFreshCaptcha = useCallback(async () => {
-    if (!shouldRenderCaptchaRef.current) return;
-    if (captchaStatusRef.current !== 'error' && !isRemountingRef.current) {
-      return;
-    }
-
-    await new Promise<void>((resolve) => {
-      remountWaitersRef.current.push(resolve);
-      if (!isRemountingRef.current) {
-        resetCaptcha();
-      }
-    });
-  }, [resetCaptcha]);
-
-  // Two-phase remount: unmount the old <Captcha /> cleanly so Privy's
-  // CaptchaProvider runs remove() (clearing spent tokens/errors) before the
-  // fresh widget attaches to the singleton ref.
-  useEffect(() => {
-    if (!isRemountingCaptcha) return;
-    setCaptchaKey((k) => k + 1);
-    setIsRemountingCaptcha(false);
-  }, [isRemountingCaptcha]);
-
-  useEffect(() => {
-    if (isRemountingCaptcha || remountWaitersRef.current.length === 0) return;
-    const timer = setTimeout(() => {
-      const waiters = remountWaitersRef.current.splice(0);
-      waiters.forEach((resolve) => resolve());
-    }, REMOUNT_PROPAGATION_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [isRemountingCaptcha, captchaKey]);
-
-  // Clear timers and flush waiters when authenticated or unmounted.
-  useEffect(() => {
-    if (authenticated) {
-      clearRetryTimer();
-      autoRetriesRef.current = 0;
-      setCaptchaStatus('idle');
-      const waiters = remountWaitersRef.current.splice(0);
-      waiters.forEach((resolve) => resolve());
-    }
-  }, [authenticated, clearRetryTimer]);
-
-  useEffect(() => {
-    return () => {
-      clearRetryTimer();
-      const waiters = remountWaitersRef.current.splice(0);
-      waiters.forEach((resolve) => resolve());
-    };
-  }, [clearRetryTimer]);
+  const { widget, signInRef, captchaStatus, resetCaptcha, ensureFreshCaptcha } =
+    useSignInCaptcha(ready && !authenticated);
 
   // Keep the global initializing flag used by @/lib/api's request interceptor.
   useEffect(() => {
@@ -169,52 +86,6 @@ export function PrivyAuthProvider({ children }: { children: ReactNode }) {
       ).__privyInitializing = !ready;
     }
   }, [ready]);
-
-  const handleCaptchaSuccess = useCallback(() => {
-    clearRetryTimer();
-    autoRetriesRef.current = 0;
-    captchaStatusRef.current = 'verified';
-    setCaptchaStatus('verified');
-  }, [clearRetryTimer]);
-
-  const handleCaptchaExpire = useCallback(() => {
-    captchaStatusRef.current = 'idle';
-    setCaptchaStatus('idle');
-  }, []);
-
-  const handleCaptchaError = useCallback(
-    (errorCode?: string) => {
-      const attempt = autoRetriesRef.current;
-      posthog.capture('auth_captcha_error', {
-        error_code: String(errorCode ?? 'unknown'),
-        retry_attempt: attempt,
-      });
-
-      captchaStatusRef.current = 'error';
-      setCaptchaStatus('error');
-
-      if (attempt < MAX_CAPTCHA_AUTO_RETRIES) {
-        const nextAttempt = attempt + 1;
-        autoRetriesRef.current = nextAttempt;
-        clearRetryTimer();
-        retryTimerRef.current = setTimeout(() => {
-          retryTimerRef.current = null;
-          if (!shouldRenderCaptchaRef.current) return;
-          captchaStatusRef.current = 'idle';
-          setCaptchaStatus('idle');
-          isRemountingRef.current = true;
-          setIsRemountingCaptcha(true);
-        }, nextAttempt * 1500);
-      }
-    },
-    [clearRetryTimer],
-  );
-
-  const handleCaptchaUnsupported = useCallback(() => {
-    posthog.capture('auth_captcha_unsupported');
-    captchaStatusRef.current = 'unsupported';
-    setCaptchaStatus('unsupported');
-  }, []);
 
   const { initOAuth } = useLoginWithOAuth({
     onComplete: async ({ user, wasAlreadyAuthenticated }) => {
@@ -246,12 +117,10 @@ export function PrivyAuthProvider({ children }: { children: ReactNode }) {
     onError: (error) => {
       const classified = classifyPrivyAuthError(error, 'google');
       console.error('Google OAuth callback failed:', error);
-      posthog.capture('auth_error', {
+      reportAuthError(classified, {
         method: 'google',
         stage: 'callback',
-        error_code: classified.code,
-        raw_message: classified.rawMessage,
-        captcha_status: captchaStatusRef.current,
+        captcha_status: captchaStatus,
       });
       if (classified.isCaptchaError) {
         resetCaptcha();
@@ -267,7 +136,7 @@ export function PrivyAuthProvider({ children }: { children: ReactNode }) {
 
   const startGoogleOAuth = useCallback(
     async (options?: { redirectTo?: string }) => {
-      await ensureFreshCaptcha();
+      if (!(await ensureFreshCaptcha())) return;
       saveOAuthRedirect(options?.redirectTo);
       try {
         await initOAuthRef.current({ provider: 'google' });
@@ -286,26 +155,24 @@ export function PrivyAuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<PrivyAuthContextValue>(
     () => ({
+      signInRef,
       captchaStatus,
       resetCaptcha,
       ensureFreshCaptcha,
       startGoogleOAuth,
     }),
-    [captchaStatus, resetCaptcha, ensureFreshCaptcha, startGoogleOAuth],
+    [
+      signInRef,
+      captchaStatus,
+      resetCaptcha,
+      ensureFreshCaptcha,
+      startGoogleOAuth,
+    ],
   );
 
   return (
     <PrivyAuthContext.Provider value={value}>
-      {shouldRenderCaptcha && !isRemountingCaptcha && (
-        <Captcha
-          key={captchaKey}
-          delayedExecution={false}
-          onSuccess={handleCaptchaSuccess}
-          onExpire={handleCaptchaExpire}
-          onError={handleCaptchaError}
-          onUnsupported={handleCaptchaUnsupported}
-        />
-      )}
+      {widget}
       {children}
     </PrivyAuthContext.Provider>
   );

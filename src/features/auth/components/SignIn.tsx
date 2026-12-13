@@ -12,6 +12,7 @@ import { useBreakpoint } from '@/hooks/use-breakpoint';
 import { GoogleIcon } from '@/svg/google';
 
 import { usePrivyAuth } from '../context/PrivyAuthContext';
+import { reportAuthError } from '../utils/authAnalytics';
 import { classifyPrivyAuthError } from '../utils/authErrors';
 import { EmailSignIn } from './EmailSignIn';
 
@@ -31,7 +32,7 @@ export const SignIn = ({
   const [isLoading, setIsLoading] = useState(false);
   const isMD = useBreakpoint('md');
   const { ready } = usePrivy();
-  const { startGoogleOAuth, captchaStatus } = usePrivyAuth();
+  const { startGoogleOAuth, captchaStatus, signInRef } = usePrivyAuth();
 
   const handleGmailSignIn = async () => {
     posthog.capture('google_auth');
@@ -44,11 +45,9 @@ export const SignIn = ({
     } catch (error) {
       const classified = classifyPrivyAuthError(error, 'google');
       console.error('Failed to start Google sign-in:', error);
-      posthog.capture('auth_error', {
+      reportAuthError(classified, {
         method: 'google',
         stage: 'init',
-        error_code: classified.code,
-        raw_message: classified.rawMessage,
         captcha_status: captchaStatus,
       });
       setIsLoading(false);
@@ -57,7 +56,7 @@ export const SignIn = ({
   };
 
   return (
-    <div>
+    <div ref={signInRef}>
       <div className="px-6">
         <div>
           <div
