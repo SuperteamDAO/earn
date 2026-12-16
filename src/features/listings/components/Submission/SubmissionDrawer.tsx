@@ -4,7 +4,7 @@ import axios from 'axios';
 import { Loader2, Lock, X } from 'lucide-react';
 import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
-import { type JSX, useEffect, useMemo, useState } from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { type z } from 'zod';
@@ -41,6 +41,7 @@ import {
   extractXHandle,
   INVALID_X_STATUS_LINK_MESSAGE,
   isHandleVerified,
+  isTweetLink,
   isXInternalStatusUrl,
   isXUrl,
 } from '@/features/social/utils/x-verification';
@@ -145,7 +146,9 @@ export const SubmissionDrawer = ({
       return false;
     }
 
-    if (!tweetValue || !isXUrl(tweetValue)) {
+    // Only ask for verification once the value is an actual tweet link, so a
+    // profile link gets the format error instead of a verify prompt.
+    if (!tweetValue || !isXUrl(tweetValue) || !isTweetLink(tweetValue)) {
       return false;
     }
 
@@ -177,7 +180,9 @@ export const SubmissionDrawer = ({
   }, [hasInvalidLinkStatusFormat, linkValue, user?.linkedTwitter]);
 
   const isTweetVerified = useMemo(() => {
-    if (!tweetValue || !isXUrl(tweetValue)) {
+    // A verified handle on a non-tweet link (e.g. a profile) must not show the
+    // green check next to a validation error.
+    if (!tweetValue || !isXUrl(tweetValue) || !isTweetLink(tweetValue)) {
       return false;
     }
 
@@ -214,41 +219,39 @@ export const SubmissionDrawer = ({
     return `I acknowledge that if I win, I will have to complete KYC verification that proves I am from ${regionDisplayName}`;
   }, [chapters, region]);
 
-  useEffect(() => {
-    if (hasInvalidTweetStatusFormat) {
-      form.setError('tweet', {
-        type: 'manual',
-        message: INVALID_X_STATUS_LINK_MESSAGE,
-      });
-    } else if (needsXVerification) {
-      form.setError('tweet', {
-        type: 'manual',
-        message: 'We need to verify that you own this X account',
-      });
-    } else {
-      form.clearErrors('tweet');
-    }
+  // Each field has its own effect so a change in one field never touches the
+  // other's errors. Only errors set here (type 'manual') are cleared, so a
+  // resolver error such as the profile-link message stays until revalidation.
+  const syncXError = useCallback(
+    (
+      fieldName: 'tweet' | 'link',
+      hasInvalidStatusFormat: boolean,
+      needsVerification: boolean,
+    ) => {
+      if (hasInvalidStatusFormat) {
+        form.setError(fieldName, {
+          type: 'manual',
+          message: INVALID_X_STATUS_LINK_MESSAGE,
+        });
+      } else if (needsVerification) {
+        form.setError(fieldName, {
+          type: 'manual',
+          message: 'We need to verify that you own this X account',
+        });
+      } else if (form.getFieldState(fieldName).error?.type === 'manual') {
+        form.clearErrors(fieldName);
+      }
+    },
+    [form],
+  );
 
-    if (hasInvalidLinkStatusFormat) {
-      form.setError('link', {
-        type: 'manual',
-        message: INVALID_X_STATUS_LINK_MESSAGE,
-      });
-    } else if (needsLinkVerification) {
-      form.setError('link', {
-        type: 'manual',
-        message: 'We need to verify that you own this X account',
-      });
-    } else {
-      form.clearErrors('link');
-    }
-  }, [
-    hasInvalidTweetStatusFormat,
-    hasInvalidLinkStatusFormat,
-    needsXVerification,
-    needsLinkVerification,
-    form,
-  ]);
+  useEffect(() => {
+    syncXError('tweet', hasInvalidTweetStatusFormat, needsXVerification);
+  }, [hasInvalidTweetStatusFormat, needsXVerification, syncXError]);
+
+  useEffect(() => {
+    syncXError('link', hasInvalidLinkStatusFormat, needsLinkVerification);
+  }, [hasInvalidLinkStatusFormat, needsLinkVerification, syncXError]);
 
   useEffect(() => {
     if (!isOpen) return;

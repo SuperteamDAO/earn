@@ -4,14 +4,16 @@ import { URL_REGEX } from '@/constants/URL_REGEX';
 import { type User } from '@/interface/user';
 
 import { extractSocialUsername } from '@/features/social/utils/extractUsername';
-import { tweetLinkRegex } from '@/features/social/utils/regex';
 import { telegramUsernameSchema } from '@/features/social/utils/schema';
 import {
   extractXHandle,
   INVALID_X_STATUS_LINK_MESSAGE,
   isHandleVerified,
+  isTweetLink,
   isXInternalStatusUrl,
+  isXProfileUrl,
   isXUrl,
+  X_PROFILE_IN_TWEET_FIELD_MESSAGE,
 } from '@/features/social/utils/x-verification';
 
 import { type Listing } from '../types';
@@ -36,13 +38,15 @@ const submissionSchema = (
       tweet: z
         .union([
           z.literal(''),
-          z
-            .string()
-            .refine(
-              (value) =>
-                tweetLinkRegex.test(value) || isXInternalStatusUrl(value),
-              'Invalid tweet link',
-            ),
+          z.string().superRefine((value, ctx) => {
+            if (isTweetLink(value)) return;
+            ctx.addIssue({
+              code: 'custom',
+              message: isXProfileUrl(value)
+                ? X_PROFILE_IN_TWEET_FIELD_MESSAGE
+                : 'Invalid tweet link',
+            });
+          }),
         ])
         .optional(),
       otherInfo: z.string().optional(),
@@ -109,6 +113,7 @@ const submissionSchema = (
       if (
         !isAgent &&
         data.tweet &&
+        isTweetLink(data.tweet) &&
         isXUrl(data.tweet) &&
         !isXInternalStatusUrl(data.tweet)
       ) {
