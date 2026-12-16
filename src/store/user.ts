@@ -40,6 +40,7 @@ export const useUser = () => {
     error,
     refetch,
     isLoading,
+    isFetching,
   } = useQuery({
     queryKey: ['user'],
     queryFn: async () => {
@@ -76,6 +77,19 @@ export const useUser = () => {
       }
     },
     enabled: authenticated && ready,
+    // Retrying a 403/429 (e.g. a firewall rate-limit deny) only extends it;
+    // dashboard pages offer a manual retry instead.
+    retry: (failureCount, error) => {
+      const status = axios.isAxiosError(error)
+        ? error.response?.status
+        : undefined;
+      if (
+        router.pathname.startsWith('/earn/dashboard/') &&
+        (status === 403 || status === 429)
+      )
+        return false;
+      return failureCount < 3;
+    },
     staleTime: 10 * 60 * 1000,
     gcTime: 15 * 60 * 1000,
     refetchOnWindowFocus: true,
@@ -124,6 +138,7 @@ export const useUser = () => {
     user: user || null,
     isLoading: !ready || isLoading,
     error,
+    isFetching,
     refetchUser: refetch,
   };
 };

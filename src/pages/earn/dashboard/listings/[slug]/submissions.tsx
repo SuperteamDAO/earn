@@ -6,11 +6,11 @@ import { useSearchParams } from 'next/navigation';
 import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { toast } from 'sonner';
 
 import { Button } from '@/components/ui/button';
 import { ExternalImage } from '@/components/ui/cloudinary-image';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useDisclosure } from '@/hooks/use-disclosure';
 import type { SubmissionWithUser } from '@/interface/submission';
@@ -19,13 +19,13 @@ import { type SubmissionLabels } from '@/prisma/enums';
 import { useUser } from '@/store/user';
 import { cn } from '@/utils/cn';
 import { dayjs } from '@/utils/dayjs';
-import { cleanRewards } from '@/utils/rank';
 
 import { BONUS_REWARD_POSITION } from '@/features/listing-builder/constants';
 import {
   selectedSubmissionAtom,
   selectedSubmissionIdsAtom,
 } from '@/features/sponsor-dashboard/atoms';
+import { ListingLoadErrorState } from '@/features/sponsor-dashboard/components/ListingLoadErrorState';
 import { PublishResults } from '@/features/sponsor-dashboard/components/PublishResults';
 import { ScoutTable } from '@/features/sponsor-dashboard/components/Scouts/ScoutTable';
 import { MultiActionModal } from '@/features/sponsor-dashboard/components/Submissions/Modals/MultiActionModal';
@@ -35,10 +35,8 @@ import { SubmissionHeader } from '@/features/sponsor-dashboard/components/Submis
 import { SubmissionList } from '@/features/sponsor-dashboard/components/Submissions/SubmissionList';
 import { SubmissionPanel } from '@/features/sponsor-dashboard/components/Submissions/SubmissionPanel';
 import { SubmissionsPageSkeleton } from '@/features/sponsor-dashboard/components/Submissions/SubmissionsPageSkeleton';
-import { useAutoSwitchSponsor } from '@/features/sponsor-dashboard/hooks/use-auto-switch-sponsor';
-import { sponsorDashboardListingQuery } from '@/features/sponsor-dashboard/queries/listing';
+import { useListingSubmissions } from '@/features/sponsor-dashboard/hooks/use-listing-submissions';
 import { scoutsQuery } from '@/features/sponsor-dashboard/queries/scouts';
-import { submissionsQuery } from '@/features/sponsor-dashboard/queries/submissions';
 import { type ScoutRowType } from '@/features/sponsor-dashboard/types';
 
 interface Props {
@@ -58,10 +56,6 @@ export default function BountySubmissions({ slug }: Props) {
 
   const [searchText, setSearchText] = useState('');
 
-  const [remainings, setRemainings] = useState<{
-    podiums: number;
-    bonus: number;
-  } | null>(null);
   const [selectedFilters, setSelectedFilters] = useState<
     Set<SubmissionLabels | 'Winner' | 'Rejected'>
   >(new Set());
@@ -129,35 +123,8 @@ export default function BountySubmissions({ slug }: Props) {
     onClose: multiActionConfirmOnClose,
   } = useDisclosure();
 
-  const { data: submissions, isLoading: isSubmissionsLoading } = useQuery(
-    submissionsQuery(slug),
-  );
-
-  const {
-    data: bounty,
-    isLoading: isBountyLoading,
-    error: bountyError,
-    refetch: refetchBounty,
-  } = useQuery(sponsorDashboardListingQuery(slug));
-
-  const { isSwitching: isSwitchingSponsor } = useAutoSwitchSponsor({
-    error: bountyError,
-    refetch: refetchBounty,
-    queryKey: ['sponsor-dashboard-listing', slug],
-  });
-
-  useEffect(() => {
-    if (bountyError && !isSwitchingSponsor) {
-      const error = bountyError as any;
-      if (error?.response?.status === 403) {
-        const hasSponsorId = error?.response?.data?.sponsorId;
-        if (!hasSponsorId) {
-          toast.error('This listing does not belong to you');
-          router.push('/earn/dashboard/listings');
-        }
-      }
-    }
-  }, [bountyError, router, user?.role, isSwitchingSponsor]);
+  const { bounty, submissions, isLoading, failure, remainings } =
+    useListingSubmissions(slug);
 
   const isProject = useMemo(() => bounty?.type === 'project', [bounty]);
 
@@ -243,11 +210,13 @@ export default function BountySubmissions({ slug }: Props) {
     [bounty, selectedSubmissionIds, remainings],
   );
 
-  const { data: scouts } = useQuery({
+  // The scout endpoint can generate scouts, so only call it on the Scout tab.
+  const { data: scouts, isLoading: isScoutsLoading } = useQuery({
     ...scoutsQuery({
       bountyId: bounty?.id!,
     }),
     enabled: !!(
+      activeTab === 'scout' &&
       !!bounty?.id &&
       bounty.isPublished &&
       !bounty.isWinnersAnnounced &&
@@ -321,38 +290,6 @@ export default function BountySubmissions({ slug }: Props) {
   }, [filteredSubmissions]);
 
   useEffect(() => {
-    if (bounty && user?.currentSponsorId) {
-      if (isSwitchingSponsor) {
-        return;
-      }
-
-      if (bounty.sponsorId !== user.currentSponsorId) {
-        router.push('/earn/dashboard/listings');
-        return;
-      }
-
-      const podiumWinnersSelected = submissions?.filter(
-        (submission) =>
-          submission.isWinner &&
-          submission.winnerPosition !== BONUS_REWARD_POSITION,
-      ).length;
-
-      const bonusWinnerSelected = submissions?.filter(
-        (sub) => sub.isWinner && sub.winnerPosition === BONUS_REWARD_POSITION,
-      ).length;
-
-      const rewardsLength = cleanRewards(bounty.rewards, true).length;
-      setRemainings({
-        podiums: rewardsLength - (podiumWinnersSelected || 0),
-        bonus:
-          (!!bounty?.rewards?.[BONUS_REWARD_POSITION]
-            ? bounty.maxBonusSpots || 0
-            : 0) - (bonusWinnerSelected || 0),
-      });
-    }
-  }, [bounty, submissions, user?.currentSponsorId, router, isSwitchingSponsor]);
-
-  useEffect(() => {
     if (searchParams?.has('scout')) posthog.capture('scout tab_scout');
   }, []);
 
@@ -421,8 +358,13 @@ export default function BountySubmissions({ slug }: Props) {
 
   return (
     <SponsorLayout isCollapsible>
-      {isBountyLoading || isSubmissionsLoading || isSwitchingSponsor ? (
+      {isLoading ? (
         <SubmissionsPageSkeleton />
+      ) : failure ? (
+        <ListingLoadErrorState
+          {...failure}
+          backHref="/earn/dashboard/listings"
+        />
       ) : (
         <>
           {isOpen && (
@@ -495,9 +437,7 @@ export default function BountySubmissions({ slug }: Props) {
                 />
 
                 <div className="h-full w-full rounded-r-xl border-t border-r border-b border-slate-200 bg-white">
-                  {!filteredSubmissions?.length &&
-                  !searchText &&
-                  !isSubmissionsLoading ? (
+                  {!filteredSubmissions?.length && !searchText && !isLoading ? (
                     <>
                       <ExternalImage
                         className="mx-auto mt-32 w-32"
@@ -546,23 +486,27 @@ export default function BountySubmissions({ slug }: Props) {
               !bounty.isWinnersAnnounced &&
               !isExpired && (
                 <TabsContent value="scout" className="px-0">
-                  <ScoutTable
-                    bountyId={bounty.id}
-                    scouts={scouts || []}
-                    setInvited={(userId: string) => {
-                      queryClient.setQueryData(
-                        ['scouts', bounty.id],
-                        (oldData: ScoutRowType[] | undefined) => {
-                          if (!oldData) return oldData;
-                          return oldData.map((scout) =>
-                            scout.userId === userId
-                              ? { ...scout, invited: true }
-                              : scout,
-                          );
-                        },
-                      );
-                    }}
-                  />
+                  {isScoutsLoading ? (
+                    <Skeleton className="h-100 w-full" />
+                  ) : (
+                    <ScoutTable
+                      bountyId={bounty.id}
+                      scouts={scouts || []}
+                      setInvited={(userId: string) => {
+                        queryClient.setQueryData(
+                          ['scouts', bounty.id],
+                          (oldData: ScoutRowType[] | undefined) => {
+                            if (!oldData) return oldData;
+                            return oldData.map((scout) =>
+                              scout.userId === userId
+                                ? { ...scout, invited: true }
+                                : scout,
+                            );
+                          },
+                        );
+                      }}
+                    />
+                  )}
                 </TabsContent>
               )}
             <TabsContent value="payments">

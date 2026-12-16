@@ -2,7 +2,6 @@ import { usePrivy } from '@privy-io/react-auth';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/router';
 import { useEffect } from 'react';
-import { toast } from 'sonner';
 
 import { ErrorSection } from '@/components/shared/ErrorSection';
 import { Default } from '@/layouts/Default';
@@ -11,9 +10,12 @@ import { useUser } from '@/store/user';
 
 import { Login } from '@/features/auth/components/Login';
 import { Header } from '@/features/navbar/components/Header';
+import { DashboardUserLoadError } from '@/features/sponsor-dashboard/components/DashboardUserLoadError';
+import { ListingLoadErrorState } from '@/features/sponsor-dashboard/components/ListingLoadErrorState';
 import { useAutoSwitchSponsor } from '@/features/sponsor-dashboard/hooks/use-auto-switch-sponsor';
 import { activeHackathonsQuery } from '@/features/sponsor-dashboard/queries/active-hackathons';
 import { sponsorDashboardListingQuery } from '@/features/sponsor-dashboard/queries/listing';
+import { getBlockingListingError } from '@/features/sponsor-dashboard/utils/listingLoadError';
 
 import { AUTO_GENERATE_STORAGE_KEY } from '../constants';
 import { ListingBuilderProvider } from './ListingBuilderProvider';
@@ -25,7 +27,13 @@ interface ListingBuilderLayout {
 }
 
 export function ListingBuilder({ route, slug }: ListingBuilderLayout) {
-  const { user, isLoading: isUserLoading } = useUser();
+  const {
+    user,
+    isLoading: isUserLoading,
+    error: userError,
+    isFetching: isUserFetching,
+    refetchUser,
+  } = useUser();
   const { authenticated, ready } = usePrivy();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -39,6 +47,7 @@ export function ListingBuilder({ route, slug }: ListingBuilderLayout) {
     data: listing,
     isLoading: isListingLoading,
     error: listingError,
+    isFetching: isListingFetching,
     refetch: refetchListing,
   } = useQuery({
     ...sponsorDashboardListingQuery(slug || ''),
@@ -49,45 +58,10 @@ export function ListingBuilder({ route, slug }: ListingBuilderLayout) {
     refetchOnReconnect: false,
   });
 
-  const { isSwitching: isSwitchingSponsor } = useAutoSwitchSponsor({
-    error: listingError,
-    refetch: refetchListing,
-    queryKey: ['sponsor-dashboard-listing', slug || ''],
-  });
+  const { isSwitching: isSwitchingSponsor, switchSponsor } =
+    useAutoSwitchSponsor({ error: listingError });
 
-  useEffect(() => {
-    // Handle 403 errors for non-GOD users (must run before error page check)
-    if (listingError && !isSwitchingSponsor && user?.role !== 'GOD') {
-      const error = listingError as any;
-      if (error?.response?.status === 403) {
-        toast.error('This listing does not belong to you');
-        router.push('/earn/dashboard/listings');
-        return;
-      }
-    }
-  }, [listingError, router, user?.role, isSwitchingSponsor]);
-
-  useEffect(() => {
-    if (isListingLoading || isUserLoading || !ready) return;
-    if (listing) {
-      // Only redirect non-GOD users on sponsor mismatch
-      if (
-        listing.sponsorId !== user?.currentSponsorId &&
-        user?.role !== 'GOD'
-      ) {
-        router.push('/earn/dashboard/listings');
-        return;
-      }
-    }
-  }, [
-    listing,
-    user?.currentSponsorId,
-    user?.role,
-    router,
-    isListingLoading,
-    isUserLoading,
-    ready,
-  ]);
+  const blockingListingError = getBlockingListingError(listingError, !!listing);
 
   useEffect(() => {
     const handleRouteComplete = () => {
@@ -113,10 +87,26 @@ export function ListingBuilder({ route, slug }: ListingBuilderLayout) {
 
   const showContent = user?.currentSponsor?.id || user?.role === 'GOD';
 
-  const is403Error =
-    listingError &&
-    (listingError as any)?.response?.status === 403 &&
-    user?.role !== 'GOD';
+  const builderMeta = (
+    <Meta
+      title="Superteam Earn | Work to Earn in Crypto"
+      description="Explore the latest bounties on Superteam Earn, offering opportunities in the crypto space across Design, Development, and Content."
+      noIndex
+    />
+  );
+
+  if (ready && authenticated && !isUserLoading && !user && userError) {
+    return (
+      <Default meta={builderMeta}>
+        <Header />
+        <DashboardUserLoadError
+          onRetry={() => void refetchUser()}
+          isRetrying={isUserFetching}
+        />
+      </Default>
+    );
+  }
+
   if (
     !user ||
     !authenticated ||
@@ -124,23 +114,29 @@ export function ListingBuilder({ route, slug }: ListingBuilderLayout) {
     !ready ||
     isListingLoading ||
     isHackathonLoading ||
-    isSwitchingSponsor ||
-    is403Error
+    isSwitchingSponsor
   ) {
     return <ListingBuilderSkeleton />;
   }
 
+  if (route !== 'new' && blockingListingError) {
+    return (
+      <Default meta={builderMeta}>
+        <Header />
+        <ListingLoadErrorState
+          error={blockingListingError}
+          backHref="/earn/dashboard/listings"
+          onRetry={() => void refetchListing()}
+          isRetrying={isListingFetching}
+          onSwitchSponsor={switchSponsor}
+        />
+      </Default>
+    );
+  }
+
   if (route !== 'new' && (!slug || !listing)) {
     return (
-      <Default
-        meta={
-          <Meta
-            title="Superteam Earn | Work to Earn in Crypto"
-            description="Explore the latest bounties on Superteam Earn, offering opportunities in the crypto space across Design, Development, and Content."
-            noIndex
-          />
-        }
-      >
+      <Default meta={builderMeta}>
         <Header />
         <ErrorSection message="Sorry! The bounty you are looking for is not available." />
       </Default>

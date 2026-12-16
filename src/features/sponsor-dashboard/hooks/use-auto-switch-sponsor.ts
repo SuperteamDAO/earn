@@ -1,95 +1,122 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { useUpdateUser, useUser } from '@/store/user';
 
+import { getSponsorMismatchId } from '../utils/listingLoadError';
+
 interface UseAutoSwitchSponsorOptions {
   error: unknown;
-  refetch: () => void;
-  queryKey?: string[];
 }
+
+// One automatic switch per sponsor per tab inside this window. Two tabs on
+// listings of different sponsors would otherwise keep switching the shared
+// currentSponsorId back and forth, each reloading.
+const AUTO_SWITCH_STORAGE_KEY = 'sponsor-dashboard:last-auto-switch';
+const AUTO_SWITCH_COOLDOWN_MS = 60_000;
+
+const readLastSwitch = (): unknown => {
+  const raw = window.sessionStorage.getItem(AUTO_SWITCH_STORAGE_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+
+// Storage that can't be read or written fails closed (manual switch only),
+// so a blocked sessionStorage can never turn into a reload loop.
+const canAutoSwitchTo = (sponsorId: string): boolean => {
+  try {
+    const last = readLastSwitch() as { sponsorId?: unknown; at?: unknown };
+    return !(
+      last?.sponsorId === sponsorId &&
+      typeof last.at === 'number' &&
+      Date.now() - last.at < AUTO_SWITCH_COOLDOWN_MS
+    );
+  } catch {
+    return false;
+  }
+};
+
+const recordSwitchAttempt = (sponsorId: string): boolean => {
+  try {
+    window.sessionStorage.setItem(
+      AUTO_SWITCH_STORAGE_KEY,
+      JSON.stringify({ sponsorId, at: Date.now() }),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export function useAutoSwitchSponsor({ error }: UseAutoSwitchSponsorOptions) {
   const { user } = useUser();
-  const updateUser = useUpdateUser();
+  const { mutateAsync: updateUser } = useUpdateUser();
   const [isSwitching, setIsSwitching] = useState(false);
+  const [isAutoSwitchUnavailable, setIsAutoSwitchUnavailable] = useState(false);
 
-  useEffect(() => {
-    const handleAutoSwitch = async () => {
-      // Check if error is a 403 with sponsorId
-      const axiosError = error as {
-        response?: {
-          status?: number;
-          data?: {
-            sponsorId?: string;
-            message?: string;
-          };
-        };
-      };
+  // The server only sends a sponsorId it has checked the user can access.
+  // It is the source of truth even when this tab's cached user already shows
+  // that sponsor (another tab may have switched it since).
+  const targetSponsorId = getSponsorMismatchId(error);
+  const isKnownSponsor =
+    !!targetSponsorId &&
+    !!user &&
+    (user.role === 'GOD' ||
+      (user.UserSponsors ?? []).some(
+        (membership) => membership.sponsorId === targetSponsorId,
+      ));
+  const willAutoSwitch =
+    !!targetSponsorId &&
+    isKnownSponsor &&
+    !isAutoSwitchUnavailable &&
+    canAutoSwitchTo(targetSponsorId);
 
-      if (
-        axiosError?.response?.status === 403 &&
-        axiosError?.response?.data?.sponsorId
-      ) {
-        if (!user) {
-          return;
-        }
+  const switchSponsor = useCallback(
+    async (sponsorId: string) => {
+      setIsSwitching(true);
+      toast.loading('Incorrect sponsor, switching to correct one', {
+        id: 'sponsor-switch',
+      });
 
-        const sponsorId = axiosError.response.data.sponsorId;
-        const canAccessSponsor =
-          user.role === 'GOD' ||
-          (user.UserSponsors ?? []).some(
-            (membership) => membership.sponsorId === sponsorId,
-          );
-
-        if (!canAccessSponsor) {
-          return;
-        }
-
-        // Don't switch if already switching or if already on this sponsor
-        if (isSwitching || user.currentSponsorId === sponsorId) {
-          return;
-        }
-
-        setIsSwitching(true);
-
-        toast.loading('Incorrect sponsor, switching to correct one', {
+      try {
+        await updateUser({ currentSponsorId: sponsorId });
+        toast.success('Switched to the correct sponsor', {
           id: 'sponsor-switch',
         });
-
-        let isReloading = false;
-
-        try {
-          await updateUser.mutateAsync({ currentSponsorId: sponsorId });
-
-          toast.success('Switched to the correct sponsor', {
-            id: 'sponsor-switch',
-          });
-
-          isReloading = true;
-          window.location.reload();
-        } catch (switchError) {
-          toast.error('Failed to switch sponsor', {
-            id: 'sponsor-switch',
-          });
-          console.error('Failed to auto-switch sponsor:', switchError);
-        } finally {
-          if (!isReloading) {
-            setIsSwitching(false);
-          }
-        }
+        window.location.reload();
+      } catch (switchError) {
+        toast.error('Failed to switch sponsor', { id: 'sponsor-switch' });
+        console.error('Failed to auto-switch sponsor:', switchError);
+        setIsSwitching(false);
       }
-    };
+    },
+    [updateUser],
+  );
 
-    handleAutoSwitch();
-  }, [
-    error,
-    user,
-    user?.role,
-    user?.currentSponsorId,
-    isSwitching,
-    updateUser,
-  ]);
+  // Syncs the server's currentSponsorId with the listing being opened.
+  useEffect(() => {
+    if (!targetSponsorId || !willAutoSwitch || isSwitching) return;
+    // Re-read storage: a duplicate effect run must not switch twice.
+    if (!canAutoSwitchTo(targetSponsorId)) return;
+    if (!recordSwitchAttempt(targetSponsorId)) {
+      setIsAutoSwitchUnavailable(true);
+      return;
+    }
+    void switchSponsor(targetSponsorId);
+  }, [targetSponsorId, willAutoSwitch, isSwitching, switchSponsor]);
 
-  return { isSwitching };
+  return {
+    isSwitching: isSwitching || willAutoSwitch,
+    // Manual fallback, e.g. after an automatic switch was already tried.
+    switchSponsor: targetSponsorId
+      ? () => {
+          recordSwitchAttempt(targetSponsorId);
+          void switchSponsor(targetSponsorId);
+        }
+      : undefined,
+  };
 }

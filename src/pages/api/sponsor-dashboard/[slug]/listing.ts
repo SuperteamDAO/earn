@@ -6,6 +6,7 @@ import { safeStringify } from '@/utils/safeStringify';
 
 import { type NextApiRequestWithSponsor } from '@/features/auth/types';
 import { withSponsorAuth } from '@/features/auth/utils/withSponsorAuth';
+import { LISTING_ACCESS_ERROR_CODE } from '@/features/sponsor-dashboard/utils/listingLoadError';
 
 async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
   const userId = req.userId;
@@ -80,35 +81,39 @@ async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
       },
     });
 
-    if (result?.sponsorId !== user.currentSponsorId) {
-      logger.warn(
-        `Listing with slug=${slug} does not belong to user ${userId}`,
+    const canSwitch =
+      result &&
+      (user.role === 'GOD' ||
+        user.UserSponsors.some(
+          ({ sponsorId }) => sponsorId === result.sponsorId,
+        ));
+
+    // Keep hidden listings indistinguishable from missing ones for outsiders.
+    if (
+      !result ||
+      (result.sponsorId !== user.currentSponsorId &&
+        !canSwitch &&
+        (!result.isPublished || result.isPrivate || result.isArchived))
+    ) {
+      return res.status(404).json({ message: 'Listing not found.' });
+    }
+
+    if (result.sponsorId !== user.currentSponsorId) {
+      logger.warn(`Listing sponsor mismatch for slug=${slug}, user=${userId}`);
+      return res.status(403).json(
+        canSwitch
+          ? {
+              code: LISTING_ACCESS_ERROR_CODE.sponsorMismatch,
+              message: 'Switch sponsor profiles to view this listing.',
+              sponsorId: result.sponsorId,
+            }
+          : {
+              code: LISTING_ACCESS_ERROR_CODE.accessDenied,
+              message: 'You do not have access to this listing.',
+            },
       );
-      const response: {
-        message: string;
-        sponsorId?: string;
-      } = {
-        message: `Listing with slug=${slug} does not belong to user ${userId}`,
-      };
-      const canAccessRequestedSponsor =
-        result?.sponsorId &&
-        (user.role === 'GOD' ||
-          user.UserSponsors.some(
-            (membership) => membership.sponsorId === result.sponsorId,
-          ));
-
-      if (canAccessRequestedSponsor && result?.sponsorId) {
-        response.sponsorId = result.sponsorId;
-      }
-      return res.status(403).json(response);
     }
 
-    if (!result) {
-      logger.warn(`Bounty with slug=${slug} not found for user ${userId}`);
-      return res.status(404).json({
-        message: `Bounty with slug=${slug} not found.`,
-      });
-    }
     const totalPaymentsMade = await prisma.submission.count({
       where: {
         listingId: result.id,

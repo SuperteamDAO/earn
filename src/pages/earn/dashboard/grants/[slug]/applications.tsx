@@ -5,6 +5,7 @@ import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
+import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SponsorLayout } from '@/layouts/Sponsor';
 import { useUser } from '@/store/user';
@@ -35,14 +36,12 @@ function GrantApplications({ slug }: Props) {
     data: grant,
     isLoading: isGrantLoading,
     error: grantError,
-    refetch: refetchGrant,
   } = useQuery(sponsorGrantQuery(slug, user?.currentSponsorId));
 
-  const { isSwitching: isSwitchingSponsor } = useAutoSwitchSponsor({
-    error: grantError,
-    refetch: refetchGrant,
-    queryKey: ['grant', slug],
-  });
+  const { isSwitching: isSwitchingSponsor, switchSponsor } =
+    useAutoSwitchSponsor({
+      error: grantError,
+    });
 
   const applications = useAtomValue(applicationsAtom);
 
@@ -64,19 +63,36 @@ function GrantApplications({ slug }: Props) {
   }, [grantError, router, isSwitchingSponsor]);
 
   useEffect(() => {
-    if (!grant || !user?.currentSponsorId || isSwitchingSponsor) {
+    if (
+      !grant ||
+      !user?.currentSponsorId ||
+      isSwitchingSponsor ||
+      switchSponsor
+    ) {
       return;
     }
 
     if (grant.sponsorId !== user.currentSponsorId) {
       router.push('/earn/dashboard/listings');
     }
-  }, [grant, user?.currentSponsorId, router, isSwitchingSponsor]);
+  }, [
+    grant,
+    user?.currentSponsorId,
+    router,
+    isSwitchingSponsor,
+    switchSponsor,
+  ]);
 
   return (
     <SponsorLayout isCollapsible>
       {isGrantLoading || isSwitchingSponsor ? (
         <SubmissionsPageSkeleton />
+      ) : switchSponsor ? (
+        <div className="flex min-h-[60vh] items-center justify-center">
+          <Button onClick={switchSponsor}>
+            Switch sponsor profile to view this grant
+          </Button>
+        </div>
       ) : (
         <>
           <ApplicationHeader

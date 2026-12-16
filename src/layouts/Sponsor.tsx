@@ -41,6 +41,7 @@ import { cn } from '@/utils/cn';
 
 import { isAutoGenerateOpenAtom } from '@/features/listing-builder/atoms';
 import { isCreateListingAllowedQuery } from '@/features/listing-builder/queries/is-create-allowed';
+import { DashboardUserLoadError } from '@/features/sponsor-dashboard/components/DashboardUserLoadError';
 import { NavItem } from '@/features/sponsor-dashboard/components/NavItems';
 import { SelectHackathon } from '@/features/sponsor-dashboard/components/SelectHackathon';
 import { SelectSponsor } from '@/features/sponsor-dashboard/components/SelectSponsor';
@@ -98,7 +99,13 @@ export function SponsorLayout({
   children: ReactNode;
   isCollapsible?: boolean;
 }) {
-  const { user, isLoading: isUserLoading } = useUser();
+  const {
+    user,
+    isLoading: isUserLoading,
+    error: userError,
+    isFetching: isUserFetching,
+    refetchUser,
+  } = useUser();
   const { authenticated, ready } = usePrivy();
   const router = useRouter();
   const { isOpen, onOpen, onClose } = useDisclosure();
@@ -209,6 +216,7 @@ export function SponsorLayout({
   }
 
   const isLoading = !ready || (authenticated && isUserLoading);
+  const hasUserLoadError = ready && authenticated && !user && !!userError;
 
   const LinkItems: Array<LinkItemProps> = isHackathonRoute
     ? [
@@ -454,14 +462,23 @@ export function SponsorLayout({
               </NavItem>
             ))}
           </div>
-          {(showContent || isLoading) && (
+          {(showContent || isLoading || hasUserLoadError) && (
             <div
               className={cn(
                 'w-full flex-1 overflow-x-auto bg-white py-5 pr-8 pl-4 transition-[margin-left] duration-300 ease-in-out',
                 isCollapsible ? 'ml-20' : 'ml-0',
               )}
             >
-              {isLoading ? <SponsorContentSkeleton /> : children}
+              {isLoading ? (
+                <SponsorContentSkeleton />
+              ) : hasUserLoadError ? (
+                <DashboardUserLoadError
+                  onRetry={() => void refetchUser()}
+                  isRetrying={isUserFetching}
+                />
+              ) : (
+                children
+              )}
             </div>
           )}
         </div>

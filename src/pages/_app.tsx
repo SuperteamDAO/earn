@@ -32,6 +32,13 @@ function App({ Component, pageProps }: AppPropsWithLayout) {
   // Remount on path changes (e.g. /listing/a -> /listing/b) but not on
   // query/hash changes, so shallow filter updates keep page state.
   const pageKey = router.asPath.split(/[?#]/)[0];
+  // The sponsor dashboard authenticates with Privy and never reads the
+  // NextAuth session (only talent popup sign-in does). Starting it as null
+  // skips the mount fetch of /api/auth/session and its cross-tab broadcast,
+  // which made every open dashboard tab refetch whenever another tab loaded.
+  const nextAuthSession = router.pathname.startsWith('/earn/dashboard')
+    ? null
+    : undefined;
 
   if (Component.getLayout) {
     return (
@@ -44,7 +51,7 @@ function App({ Component, pageProps }: AppPropsWithLayout) {
   return (
     <TokenListProvider>
       <div className={fontVariables}>
-        <Providers>
+        <Providers session={nextAuthSession}>
           <TopLoader />
           <Component {...pageProps} key={pageKey} />
           <Toaster position="bottom-right" richColors />

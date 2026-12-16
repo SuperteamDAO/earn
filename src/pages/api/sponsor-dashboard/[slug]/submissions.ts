@@ -18,6 +18,16 @@ async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
       return res.status(403).json({ error: 'Unauthorized' });
     }
 
+    // A different tab can change the active sponsor after the listing loads.
+    // This precondition can only reject requests. Authorization below always
+    // uses the sponsor and hackathon from the authenticated session.
+    if (
+      params.expectedSponsorId !== undefined &&
+      params.expectedSponsorId !== req.userSponsorId
+    ) {
+      return res.status(409).json({ code: 'SPONSOR_CHANGED' });
+    }
+
     const sponsorScope = { sponsor: { id: req.userSponsorId } };
     const hackathonScope = req.hackathonId
       ? { hackathonId: req.hackathonId }

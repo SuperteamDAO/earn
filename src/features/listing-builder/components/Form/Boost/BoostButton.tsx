@@ -39,9 +39,22 @@ export const BoostButton = ({
   listing?: Listing;
   showDate?: boolean;
 }) => {
+  // Checks that don't depend on the boost queries. Listings that can never
+  // show the button (hackathon tracks, private, non-fixed, near deadline)
+  // skip the featured-posts and email-estimate calls entirely.
+  const deadlineMoreThan72HoursLeft = hasMoreThan72HoursLeft(
+    listing?.deadline ?? '',
+  );
+  const isBoostEligible =
+    !!listing &&
+    deadlineMoreThan72HoursLeft &&
+    listing.compensationType === 'fixed' &&
+    listing.type !== 'hackathon' &&
+    !listing.isPrivate;
+
   const { data: featuredData } = useQuery({
     ...featuredAvailabilityQuery(),
-    enabled: !!listing,
+    enabled: isBoostEligible,
   });
   const isFeatureAvailable = featuredData?.isAvailable ?? false;
 
@@ -50,22 +63,12 @@ export const BoostButton = ({
       listing?.skills,
       listing?.region as string | undefined,
     ),
-    enabled: !!listing,
+    enabled: isBoostEligible,
   });
 
-  if (!listing) return null;
+  if (!listing || !isBoostEligible) return null;
 
-  const {
-    deadline,
-    usdValue,
-    skills,
-    slug,
-    compensationType,
-    type,
-    isPrivate,
-  } = listing;
-
-  const deadlineMoreThan72HoursLeft = hasMoreThan72HoursLeft(deadline ?? '');
+  const { deadline, usdValue, skills, slug } = listing;
 
   const currentStep = amountToStep(usdValue ?? 0, isFeatureAvailable);
   const maxAvailableStep = getAllowedMaxStep(isFeatureAvailable);
@@ -93,13 +96,7 @@ export const BoostButton = ({
   );
   const additionalImpressions = maxImpressions - currentImpressions;
 
-  if (
-    deadlineMoreThan72HoursLeft &&
-    canBeBoosted &&
-    compensationType === 'fixed' &&
-    type !== 'hackathon' &&
-    !isPrivate
-  ) {
+  if (canBeBoosted) {
     const deadlineDate = new Date(deadline ?? '');
     const seventyTwoHoursBeforeDeadline = new Date(
       deadlineDate.getTime() - 72 * 60 * 60 * 1000,
