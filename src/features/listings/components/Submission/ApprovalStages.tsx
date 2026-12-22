@@ -63,7 +63,13 @@ export const ApprovalStages = ({ listing }: Props) => {
     enabled: ready && isAuthenticated && !!user?.id,
   });
 
-  if (isUserSubmissionLoading || !ready || !submission?.isWinner) return null;
+  if (
+    !ready ||
+    !isAuthenticated ||
+    isUserSubmissionLoading ||
+    !submission?.isWinner
+  )
+    return null;
 
   const isKycVerified = submission.isKYCVerified ?? false;
   const isPaid = submission.isPaid;
@@ -101,49 +107,54 @@ export const ApprovalStages = ({ listing }: Props) => {
           <div className="relative z-10">
             {isKycVerified ? <CheckIcon /> : <PendingIcon />}
           </div>
-          <ConnectingLine
-            isStartComplete={isKycVerified}
-            isEndComplete={isPaymentSynced}
-          />
+          {isKycVerified && (
+            <ConnectingLine isStartComplete isEndComplete={isPaymentSynced} />
+          )}
           <div>
-            <Heading>KYC Successful</Heading>
-            <Subheading>Documents verified</Subheading>
+            <Heading>
+              {isKycVerified ? 'KYC Successful' : 'KYC Pending'}
+            </Heading>
+            {isKycVerified && <Subheading>Documents verified</Subheading>}
           </div>
         </div>
 
-        <div className="relative flex items-start gap-4">
-          <div className="relative z-10">
-            {isPaymentSynced ? <CheckIcon /> : <PendingIcon />}
-          </div>
-          <ConnectingLine
-            isStartComplete={isPaymentSynced}
-            isEndComplete={isPaid}
-          />
-          <div>
-            <Heading>Payment Processing</Heading>
-            <Subheading>
-              {isPaid
-                ? 'Payment completed'
-                : getPayoutCopy({
-                    winnerAnnouncedAt: listing.winnersAnnouncedAt,
-                    kycVerifiedAt: submission.kycVerifiedAt,
-                  })}
-            </Subheading>
-          </div>
-        </div>
+        {isKycVerified && (
+          <>
+            <div className="relative flex items-start gap-4">
+              <div className="relative z-10">
+                {isPaymentSynced ? <CheckIcon /> : <PendingIcon />}
+              </div>
+              <ConnectingLine
+                isStartComplete={isPaymentSynced}
+                isEndComplete={isPaid}
+              />
+              <div>
+                <Heading>Payment Processing</Heading>
+                <Subheading>
+                  {isPaid
+                    ? 'Payment completed'
+                    : getPayoutCopy({
+                        winnerAnnouncedAt: listing.winnersAnnouncedAt,
+                        kycVerifiedAt: submission.kycVerifiedAt,
+                      })}
+                </Subheading>
+              </div>
+            </div>
 
-        <div className="relative flex items-start gap-4">
-          <div className="relative z-10">
-            {isPaid ? <CheckIcon /> : <PendingIcon />}
-          </div>
-          <div>
-            <Heading>Reward Paid</Heading>
-            <Subheading>
-              {formatNumberWithSuffix(rewardAmount, 1, true)} {token} sent to
-              your Earn wallet
-            </Subheading>
-          </div>
-        </div>
+            <div className="relative flex items-start gap-4">
+              <div className="relative z-10">
+                {isPaid ? <CheckIcon /> : <PendingIcon />}
+              </div>
+              <div>
+                <Heading>Reward Paid</Heading>
+                <Subheading>
+                  {formatNumberWithSuffix(rewardAmount, 1, true)} {token} sent
+                  to your Earn wallet
+                </Subheading>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
