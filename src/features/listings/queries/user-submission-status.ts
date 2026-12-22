@@ -14,7 +14,7 @@ export const userSubmissionQuery = (
   userId: string | undefined,
 ) =>
   queryOptions({
-    queryKey: ['userSubmission', listingId],
+    queryKey: ['userSubmission', listingId, userId],
     queryFn: () => checkUserSubmission(listingId),
     enabled: !!userId,
   });
