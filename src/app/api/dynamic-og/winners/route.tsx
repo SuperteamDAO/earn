@@ -114,6 +114,32 @@ const createBoringAvatarSvgDataUri = (seed: string) => {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 };
 
+const GOOGLE_AVATAR_HOST = 'lh3.googleusercontent.com';
+
+const getSafeWinnerPhotoUrl = (photo?: string | null): string | null => {
+  if (!photo) return null;
+
+  const jpegUrl = convertToJpegUrl(photo);
+  if (jpegUrl) return jpegUrl;
+
+  try {
+    const parsed = new URL(photo);
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.hostname === GOOGLE_AVATAR_HOST &&
+      !parsed.port &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+};
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url.replaceAll('&amp%3B', '&'));
@@ -121,23 +147,34 @@ export async function GET(request: Request) {
     const getParam = (name: string, processFn = (x: any) => x) =>
       searchParams.has(name) ? processFn(searchParams.get(name)) : null;
 
-    const id = getParam('id', (x) => decodeURIComponent(x)) as string;
+    const id = getParam('id', (x) => decodeURIComponent(x)) as string | null;
 
     const token = getParam('token', (x) => decodeURIComponent(x)) as
       | string
       | undefined;
 
-    const rewards = getParam('rewards', (x) =>
-      JSON.parse(decodeURIComponent(x)),
-    ) as Rewards;
+    let rewards: Rewards | null = null;
+    let submissions: WinnerOgSubmission[] | null = null;
+    try {
+      rewards = getParam('rewards', (x) =>
+        JSON.parse(decodeURIComponent(x)),
+      ) as Rewards | null;
+      submissions = getParam('submissions', (x) =>
+        JSON.parse(decodeURIComponent(x)),
+      ) as WinnerOgSubmission[] | null;
+    } catch {
+      return new Response('Invalid query parameters', { status: 400 });
+    }
 
-    const submissions = getParam('submissions', (x) =>
-      JSON.parse(decodeURIComponent(x)),
-    ) as WinnerOgSubmission[];
-
-    if (!id) throw new Error('ID IS MISSING');
-    if (!rewards) throw new Error('REWARDS IS MISSING');
-    if (!submissions) throw new Error('SUBMISSIONS IS MISSING');
+    if (!id) {
+      return new Response('ID is missing', { status: 400 });
+    }
+    if (!rewards || typeof rewards !== 'object' || Array.isArray(rewards)) {
+      return new Response('Rewards is invalid', { status: 400 });
+    }
+    if (!Array.isArray(submissions) || submissions.length === 0) {
+      return new Response('Submissions is invalid', { status: 400 });
+    }
 
     const allText = `${submissions
       .map(
@@ -185,17 +222,18 @@ export async function GET(request: Request) {
             margin: 'auto',
           }}
         >
-          {submissions.slice(0, 5).map((winner) => (
-            <div
-              key={winner.id}
-              style={{
-                position: 'relative',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-              }}
-            >
-              {winner?.user?.photo ? (
+          {submissions.slice(0, 5).map((winner) => {
+            const safePhotoUrl = getSafeWinnerPhotoUrl(winner?.user?.photo);
+            return (
+              <div
+                key={winner.id}
+                style={{
+                  position: 'relative',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                }}
+              >
                 <img
                   style={{
                     width: '126.26px',
@@ -206,94 +244,83 @@ export async function GET(request: Request) {
                   }}
                   alt={`${winner?.user?.firstName} ${winner?.user?.lastName}`}
                   src={
-                    convertToJpegUrl(winner?.user?.photo) || winner?.user?.photo
+                    safePhotoUrl ??
+                    createBoringAvatarSvgDataUri(getAvatarSeed(winner))
                   }
                 />
-              ) : (
-                <img
+                <div
                   style={{
-                    width: '126.26px',
-                    height: '126.26px',
-                    objectFit: 'cover',
-                    borderRadius: '999999px',
+                    position: 'absolute',
+                    top: '-1.75rem',
+                    minWidth: '50px',
+                    maxWidth: '50px',
+                    minHeight: '50px',
+                    maxHeight: '50px',
+                    padding: '10px',
+                    color: 'white',
+                    fontSize: '18.11px',
+                    fontWeight: '600',
+                    backgroundColor: 'rgba(157, 111, 255, 1)',
+                    borderRadius: '50%',
                     display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
                   }}
-                  alt={`${winner?.user?.firstName} ${winner?.user?.lastName}`}
-                  src={createBoringAvatarSvgDataUri(getAvatarSeed(winner))}
-                />
-              )}
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '-1.75rem',
-                  minWidth: '50px',
-                  maxWidth: '50px',
-                  minHeight: '50px',
-                  maxHeight: '50px',
-                  padding: '10px',
-                  color: 'white',
-                  fontSize: '18.11px',
-                  fontWeight: '600',
-                  backgroundColor: 'rgba(157, 111, 255, 1)',
-                  borderRadius: '50%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <span
+                >
+                  <span
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    {nthLabelGenerator(winner?.winnerPosition || 0)}
+                  </span>
+                </div>
+                <div
                   style={{
+                    maxWidth: '220px',
+                    marginTop: '0.5rem',
+                    fontSize: '27.17px',
+                    fontWeight: '600',
+                    textAlign: 'center',
                     display: 'flex',
                     alignItems: 'center',
                   }}
                 >
-                  {nthLabelGenerator(winner?.winnerPosition || 0)}
-                </span>
+                  {formatString(winner?.user?.firstName ?? '', 30)}
+                </div>
+                <div
+                  style={{
+                    maxWidth: '220px',
+                    marginTop: '-0.2rem',
+                    fontSize: '27.17px',
+                    fontWeight: '600',
+                    textAlign: 'center',
+                    display: 'flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  {formatString(winner?.user?.lastName ?? '', 30)}
+                </div>
+                <div
+                  style={{
+                    marginTop: '0.5rem',
+                    display: 'flex',
+                    color: 'rgba(255, 255, 255, 0.58)',
+                    fontSize: '24.17px',
+                    fontWeight: '500',
+                    textAlign: 'center',
+                  }}
+                >
+                  {token ?? 'USD'}{' '}
+                  {rewards &&
+                    formatter.format(
+                      +(rewards[winner?.winnerPosition as keyof Rewards] ?? 0),
+                    )}
+                </div>
               </div>
-              <div
-                style={{
-                  maxWidth: '220px',
-                  marginTop: '0.5rem',
-                  fontSize: '27.17px',
-                  fontWeight: '600',
-                  textAlign: 'center',
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                {formatString(winner?.user?.firstName ?? '', 30)}
-              </div>
-              <div
-                style={{
-                  maxWidth: '220px',
-                  marginTop: '-0.2rem',
-                  fontSize: '27.17px',
-                  fontWeight: '600',
-                  textAlign: 'center',
-                  display: 'flex',
-                  alignItems: 'center',
-                }}
-              >
-                {formatString(winner?.user?.lastName ?? '', 30)}
-              </div>
-              <div
-                style={{
-                  marginTop: '0.5rem',
-                  display: 'flex',
-                  color: 'rgba(255, 255, 255, 0.58)',
-                  fontSize: '24.17px',
-                  fontWeight: '500',
-                  textAlign: 'center',
-                }}
-              >
-                {token ?? 'USD'}{' '}
-                {rewards &&
-                  formatter.format(
-                    +(rewards[winner?.winnerPosition as keyof Rewards] ?? 0),
-                  )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div
           style={{
