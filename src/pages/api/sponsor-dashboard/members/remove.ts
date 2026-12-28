@@ -60,7 +60,14 @@ async function removeMember(
           sponsorId: userSponsorId,
         },
       },
-      select: { role: true },
+      select: {
+        role: true,
+        user: {
+          select: {
+            email: true,
+          },
+        },
+      },
     });
 
     if (!memberSponsor) {
@@ -68,23 +75,35 @@ async function removeMember(
       return res.status(404).json({ error: 'Member not found' });
     }
 
+    const memberEmail = memberSponsor.user.email;
+
     logger.debug(`Deleting member sponsor record for member with ID: ${id}`);
-    await prisma.userSponsors.delete({
-      where: {
-        userId_sponsorId: {
-          userId: id,
-          sponsorId: userSponsorId,
+    await prisma.$transaction(async (tx) => {
+      await tx.userSponsors.delete({
+        where: {
+          userId_sponsorId: {
+            userId: id,
+            sponsorId: userSponsorId,
+          },
         },
-      },
-    });
-    await prisma.user.updateMany({
-      where: {
-        id,
-        currentSponsorId: userSponsorId,
-      },
-      data: {
-        currentSponsorId: null,
-      },
+      });
+      await tx.user.updateMany({
+        where: {
+          id,
+          currentSponsorId: userSponsorId,
+        },
+        data: {
+          currentSponsorId: null,
+        },
+      });
+      if (memberEmail) {
+        await tx.userInvites.deleteMany({
+          where: {
+            sponsorId: userSponsorId,
+            email: memberEmail,
+          },
+        });
+      }
     });
 
     logger.info(`Successfully removed member with ID: ${id}`);

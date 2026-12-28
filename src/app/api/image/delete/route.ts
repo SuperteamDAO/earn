@@ -141,7 +141,14 @@ export async function DELETE(request: NextRequest) {
     }
 
     if (source === 'description') {
-      if (!user.currentSponsorId && user.UserSponsors.length === 0) {
+      const callerSponsorIds = [
+        ...new Set([
+          ...(user.currentSponsorId ? [user.currentSponsorId] : []),
+          ...user.UserSponsors.map((us) => us.sponsorId),
+        ]),
+      ];
+
+      if (callerSponsorIds.length === 0) {
         logger.warn(
           `User ${userId} attempted to delete description image without sponsor access`,
         );
@@ -180,11 +187,123 @@ export async function DELETE(request: NextRequest) {
           { status: 409 },
         );
       }
+
+      const otherSponsorBounty = await prisma.bounties.findFirst({
+        where: {
+          sponsorId: { notIn: callerSponsorIds },
+          description: {
+            contains: escapedPublicId,
+          },
+        },
+        select: { id: true },
+      });
+
+      if (otherSponsorBounty) {
+        logger.warn(
+          `User ${userId} attempted to delete listing image referenced by another sponsor`,
+          { publicId },
+        );
+        return NextResponse.json(
+          { error: 'You do not have permission to delete this listing image' },
+          { status: 403 },
+        );
+      }
+
+      const ownerId = await getImageOwnerId(publicId);
+      if (ownerId) {
+        const isAllowedOwner =
+          ownerId === userId ||
+          Boolean(
+            await prisma.userSponsors.findFirst({
+              where: {
+                userId: ownerId,
+                sponsorId: { in: callerSponsorIds },
+              },
+              select: { userId: true },
+            }),
+          );
+
+        if (!isAllowedOwner) {
+          logger.warn(
+            `User ${userId} attempted to delete a description image owned by another sponsor`,
+            { publicId },
+          );
+          return NextResponse.json(
+            {
+              error: 'You do not have permission to delete this listing image',
+            },
+            { status: 403 },
+          );
+        }
+      } else {
+        const ownedSponsorBounty = await prisma.bounties.findFirst({
+          where: {
+            sponsorId: { in: callerSponsorIds },
+            description: {
+              contains: escapedPublicId,
+            },
+          },
+          select: { id: true },
+        });
+
+        if (!ownedSponsorBounty) {
+          logger.warn(
+            `User ${userId} attempted to delete an unowned legacy description image`,
+            { publicId },
+          );
+          return NextResponse.json(
+            {
+              error: 'You do not have permission to delete this listing image',
+            },
+            { status: 403 },
+          );
+        }
+      }
     } else if (source === 'user') {
+      const escapedPublicId = escapeLikePattern(publicId);
       const isPersistedPhoto =
         !!user.photo && extractPublicIdFromUrl(user.photo) === publicId;
-      const isOwnedUpload =
-        !isPersistedPhoto && (await getImageOwnerId(publicId)) === userId;
+      const ownerId = await getImageOwnerId(publicId);
+
+      if (ownerId && ownerId !== userId) {
+        logger.warn(
+          `User ${userId} attempted to delete a profile image owned by another user`,
+          { publicId },
+        );
+        return NextResponse.json(
+          {
+            error:
+              'Cannot delete image: Image does not match your profile photo',
+          },
+          { status: 403 },
+        );
+      }
+
+      const otherUserWithPhoto = await prisma.user.findFirst({
+        where: {
+          id: { not: userId },
+          photo: {
+            contains: escapedPublicId,
+          },
+        },
+        select: { id: true },
+      });
+
+      if (otherUserWithPhoto) {
+        logger.warn(
+          `User ${userId} attempted to delete a profile image referenced by another user`,
+          { publicId },
+        );
+        return NextResponse.json(
+          {
+            error:
+              'Cannot delete image: Image does not match your profile photo',
+          },
+          { status: 403 },
+        );
+      }
+
+      const isOwnedUpload = !isPersistedPhoto && ownerId === userId;
 
       if (!isPersistedPhoto && !isOwnedUpload) {
         logger.warn(
@@ -200,11 +319,65 @@ export async function DELETE(request: NextRequest) {
         );
       }
     } else if (source === 'sponsor') {
+      const escapedPublicId = escapeLikePattern(publicId);
       const isPersistedSponsorLogo =
         !!user.currentSponsor?.logo &&
         extractPublicIdFromUrl(user.currentSponsor.logo) === publicId;
-      const isOwnedUpload =
-        !isPersistedSponsorLogo && (await getImageOwnerId(publicId)) === userId;
+      const ownerId = await getImageOwnerId(publicId);
+
+      if (ownerId && ownerId !== userId) {
+        const isSponsorTeammate = user.currentSponsorId
+          ? await prisma.userSponsors.findUnique({
+              where: {
+                userId_sponsorId: {
+                  userId: ownerId,
+                  sponsorId: user.currentSponsorId,
+                },
+              },
+              select: { userId: true },
+            })
+          : null;
+
+        if (!isSponsorTeammate) {
+          logger.warn(
+            `User ${userId} attempted to delete a sponsor image owned by another sponsor`,
+            { publicId },
+          );
+          return NextResponse.json(
+            {
+              error:
+                'Cannot delete image: Image does not match your sponsor logo',
+            },
+            { status: 403 },
+          );
+        }
+      }
+
+      const otherSponsorWithLogo = await prisma.sponsors.findFirst({
+        where: {
+          id: { not: user.currentSponsorId ?? '' },
+          logo: {
+            contains: escapedPublicId,
+          },
+        },
+        select: { id: true },
+      });
+
+      if (otherSponsorWithLogo) {
+        logger.warn(
+          `User ${userId} attempted to delete a sponsor image referenced by another sponsor`,
+          { publicId },
+        );
+        return NextResponse.json(
+          {
+            error:
+              'Cannot delete image: Image does not match your sponsor logo',
+          },
+          { status: 403 },
+        );
+      }
+
+      const isOwnedUpload = !isPersistedSponsorLogo && ownerId === userId;
 
       if (!isPersistedSponsorLogo && !isOwnedUpload) {
         logger.warn(
