@@ -2,7 +2,13 @@ import { prisma } from '@/prisma';
 
 export const getGrantBySlug = async (slug: string) => {
   const grant = await prisma.grants.findFirst({
-    where: { slug },
+    where: {
+      slug,
+      isPublished: true,
+      isActive: true,
+      isArchived: false,
+      isPrivate: false,
+    },
     select: {
       id: true,
       title: true,
