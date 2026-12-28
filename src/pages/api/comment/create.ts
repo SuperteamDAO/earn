@@ -40,25 +40,19 @@ export async function createComment(
   options?: { logPrefix?: string },
 ) {
   const logPrefix = options?.logPrefix ?? 'CommentCreateAPI';
-  const {
-    pocId,
-    message,
-    refId,
-    replyToId,
-    submissionId,
-    replyToUserId,
-    isPinned,
-  } = input;
+  const { message, refId, replyToId, submissionId, isPinned } = input;
   const refType = input.refType as CommentRefType;
   let { type } = input as { type: CommentType | undefined };
   if (!type) type = 'NORMAL';
 
+  let verifiedPocId: string | null | undefined;
   if (isPinned) {
     if (refType === 'BOUNTY') {
       const listing = await prisma.bounties.findUnique({
         where: { id: refId },
         select: { pocId: true },
       });
+      verifiedPocId = listing?.pocId ?? null;
       if (!listing || listing.pocId !== userId) {
         logger.warn(`Unauthorized pin attempt by user ID: ${userId}`);
         throw new Error('Only the listing POC can pin comments');
@@ -154,39 +148,60 @@ export async function createComment(
       }
     }
 
-    if (replyToUserId && replyToUserId !== userId) {
-      logger.debug(
-        `[${logPrefix}] Sending email notification to user ID: ${replyToUserId} for comment reply`,
-      );
-      await queueEmail({
-        type: 'commentReply',
-        id: refId,
-        userId: replyToUserId as string,
-        triggeredBy: userId,
-        otherInfo: {
-          type: refType,
-        },
+    if (replyToId) {
+      const parentComment = await prisma.comment.findUnique({
+        where: { id: replyToId },
+        select: { authorId: true, refId: true, refType: true },
       });
-    }
+      const verifiedReplyToUserId =
+        parentComment &&
+        parentComment.refId === refId &&
+        parentComment.refType === refType
+          ? parentComment.authorId
+          : null;
 
-    if (
-      userId !== pocId &&
-      !taggedUsers.find((t) => t.id.includes(pocId as string)) &&
-      !replyToId
-    ) {
-      if (refType === 'BOUNTY' && type === 'NORMAL') {
-        logger.info(
-          `[${logPrefix}] Sending email notification to POC ID: ${pocId}`,
+      if (verifiedReplyToUserId && verifiedReplyToUserId !== userId) {
+        logger.debug(
+          `[${logPrefix}] Sending email notification to user ID: ${verifiedReplyToUserId} for comment reply`,
         );
         await queueEmail({
-          type: 'commentSponsor',
+          type: 'commentReply',
           id: refId,
-          userId: pocId as string,
+          userId: verifiedReplyToUserId,
           triggeredBy: userId,
+          otherInfo: {
+            type: refType,
+          },
         });
       }
+    }
 
-      if (refType !== 'BOUNTY' && type === 'NORMAL') {
+    if (!replyToId && type === 'NORMAL') {
+      if (refType === 'BOUNTY') {
+        if (verifiedPocId === undefined) {
+          const listing = await prisma.bounties.findUnique({
+            where: { id: refId },
+            select: { pocId: true },
+          });
+          verifiedPocId = listing?.pocId ?? null;
+        }
+
+        if (
+          verifiedPocId &&
+          userId !== verifiedPocId &&
+          !taggedUsers.some((t) => t.id === verifiedPocId)
+        ) {
+          logger.info(
+            `[${logPrefix}] Sending email notification to POC ID: ${verifiedPocId}`,
+          );
+          await queueEmail({
+            type: 'commentSponsor',
+            id: refId,
+            userId: verifiedPocId,
+            triggeredBy: userId,
+          });
+        }
+      } else {
         logger.info(
           `[${logPrefix}] Sending email notification for activity comment`,
         );

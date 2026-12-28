@@ -152,7 +152,15 @@ function grantApplicationToAirtable(
   };
 
   logger.debug(
-    `Mapped data for Airtable payment record (Tranche ID: ${validatedGrantTranche.id}): ${safeStringify(paymentData)}`,
+    `Mapped data for Airtable payment record (Tranche ID: ${validatedGrantTranche.id}): ${safeStringify(
+      {
+        trancheId: validatedGrantTranche.id,
+        applicationId: validatedApplication.id,
+        amount: paymentData.Amount,
+        regionRecordId: grantRegionId,
+        status: paymentData.Status,
+      },
+    )}`,
   );
   return paymentData;
 }
