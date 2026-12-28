@@ -1,10 +1,15 @@
+import type { LookupAddress } from 'node:dns';
 import { lookup } from 'node:dns/promises';
-import { isIP } from 'node:net';
+import http, { type IncomingHttpHeaders } from 'node:http';
+import https from 'node:https';
+import { isIP, type LookupFunction } from 'node:net';
 
 const DEFAULT_MAX_REDIRECTS = 3;
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024;
 const ALLOWED_PORTS = new Set(['', '80', '443']);
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 const IPV4_BLOCKED_RANGES: Array<[number, number]> = [
   [0x00000000, 8],
@@ -26,6 +31,7 @@ const IPV4_BLOCKED_RANGES: Array<[number, number]> = [
 const IPV6_BLOCKED_RANGES: Array<[bigint, number]> = [
   [0n, 128],
   [1n, 128],
+  [0x0064ff9b0001n << 80n, 48],
   [0x0100n << 112n, 64],
   [0x20010db8n << 96n, 32],
   [0xfc00n << 112n, 7],
@@ -50,13 +56,11 @@ const parseIpv4 = (address: string) => {
   if (parts.length !== 4) return null;
 
   return parts.reduce<number | null>((result, part) => {
+    if (result === null || !/^\d{1,3}$/.test(part)) {
+      return null;
+    }
     const octet = Number(part);
-    if (
-      result === null ||
-      !Number.isInteger(octet) ||
-      octet < 0 ||
-      octet > 255
-    ) {
+    if (!Number.isInteger(octet) || octet < 0 || octet > 255) {
       return null;
     }
 
@@ -64,13 +68,39 @@ const parseIpv4 = (address: string) => {
   }, 0);
 };
 
+const expandTrailingIpv4 = (parts: string[]) => {
+  const lastPart = parts[parts.length - 1];
+  if (!lastPart || !lastPart.includes('.')) {
+    return parts;
+  }
+
+  const ipv4 = parseIpv4(lastPart);
+  if (ipv4 === null) return null;
+
+  return [
+    ...parts.slice(0, -1),
+    ((ipv4 >>> 16) & 0xffff).toString(16),
+    (ipv4 & 0xffff).toString(16),
+  ];
+};
+
 const parseIpv6 = (address: string) => {
   const compressedParts = address.split('::');
   if (compressedParts.length > 2) return null;
 
   const [head = '', tail = ''] = compressedParts;
-  const headParts = head ? head.split(':') : [];
-  const tailParts = tail ? tail.split(':') : [];
+  const rawHeadParts = head ? head.split(':') : [];
+  const rawTailParts = tail ? tail.split(':') : [];
+
+  const headParts = address.includes('::')
+    ? rawHeadParts
+    : expandTrailingIpv4(rawHeadParts);
+  const tailParts = address.includes('::')
+    ? expandTrailingIpv4(rawTailParts)
+    : rawTailParts;
+
+  if (!headParts || !tailParts) return null;
+
   const missingParts = 8 - headParts.length - tailParts.length;
 
   if (missingParts < 0 || (!address.includes('::') && missingParts !== 0)) {
@@ -102,11 +132,18 @@ const isIpv6InRange = (address: bigint, [range, prefix]: [bigint, number]) => {
   return (address & mask) === (range & mask);
 };
 
-const getIpv4FromMappedIpv6 = (address: bigint) => {
-  const ipv4MappedPrefix = 0xffffn;
-  if (address >> 32n !== ipv4MappedPrefix) return null;
+const getEmbeddedIpv4 = (address: bigint) => {
+  if (address >> 32n === 0xffffn) {
+    return Number(address & 0xffffffffn);
+  }
+  if (address >> 32n === 0x0064ff9bn << 64n) {
+    return Number(address & 0xffffffffn);
+  }
+  if (address >> 32n === 0n && address > 1n) {
+    return Number(address & 0xffffffffn);
+  }
 
-  return Number(address & 0xffffffffn);
+  return null;
 };
 
 const isPrivateIp = (hostname: string) => {
@@ -115,20 +152,18 @@ const isPrivateIp = (hostname: string) => {
 
   if (ipVersion === 4) {
     const ipv4 = parseIpv4(address);
-    return (
-      ipv4 !== null &&
-      IPV4_BLOCKED_RANGES.some((range) => isIpv4InRange(ipv4, range))
-    );
+    if (ipv4 === null) return true;
+    return IPV4_BLOCKED_RANGES.some((range) => isIpv4InRange(ipv4, range));
   }
 
   if (ipVersion === 6) {
     const ipv6 = parseIpv6(address);
-    if (ipv6 === null) return false;
+    if (ipv6 === null) return true;
 
-    const mappedIpv4 = getIpv4FromMappedIpv6(ipv6);
+    const embeddedIpv4 = getEmbeddedIpv4(ipv6);
     if (
-      mappedIpv4 !== null &&
-      IPV4_BLOCKED_RANGES.some((range) => isIpv4InRange(mappedIpv4, range))
+      embeddedIpv4 !== null &&
+      IPV4_BLOCKED_RANGES.some((range) => isIpv4InRange(embeddedIpv4, range))
     ) {
       return true;
     }
@@ -148,68 +183,182 @@ const isPrivateHost = (hostname: string) => {
   );
 };
 
-const hasPrivateResolvedAddress = async (hostname: string) => {
-  if (isIP(stripIpv6Brackets(hostname))) {
-    return isPrivateIp(hostname);
+const resolveVerifiedAddresses = async (
+  hostname: string,
+): Promise<LookupAddress[] | null> => {
+  if (isPrivateHost(hostname)) {
+    return null;
+  }
+
+  const literalHost = stripIpv6Brackets(hostname);
+  const ipVersion = isIP(literalHost);
+  if (ipVersion === 4 || ipVersion === 6) {
+    return [{ address: literalHost, family: ipVersion }];
   }
 
   const addresses = await lookup(hostname, { all: true });
-  return addresses.some(({ address }) => isPrivateIp(address));
+  if (
+    addresses.length === 0 ||
+    addresses.some(({ address }) => isPrivateIp(address))
+  ) {
+    return null;
+  }
+
+  return addresses;
 };
 
-export const isSafeRemoteUrl = async (url: URL) => {
+const getValidatedAddresses = async (url: URL) => {
   if (!['https:', 'http:'].includes(url.protocol)) {
-    return false;
+    return null;
   }
 
   if (url.username || url.password) {
-    return false;
+    return null;
   }
 
   if (!ALLOWED_PORTS.has(url.port)) {
-    return false;
+    return null;
   }
 
-  if (isPrivateHost(url.hostname)) {
-    return false;
-  }
-
-  return !(await hasPrivateResolvedAddress(url.hostname));
+  return resolveVerifiedAddresses(url.hostname);
 };
 
-const readBoundedResponseBody = async (
-  response: Response,
-  maxResponseBytes: number,
-) => {
-  if (!response.body) return null;
+export const isSafeRemoteUrl = async (url: URL) => {
+  return (await getValidatedAddresses(url)) !== null;
+};
 
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let totalBytes = 0;
+const toNodeHeaders = (headers?: HeadersInit): Record<string, string> => {
+  if (!headers) return {};
+  const result: Record<string, string> = {};
+  new Headers(headers).forEach((value, key) => {
+    result[key] = value;
+  });
+  return result;
+};
 
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value) continue;
-
-    totalBytes += value.byteLength;
-    if (totalBytes > maxResponseBytes) {
-      await reader.cancel();
-      throw new Error('Response is too large');
+const toWebHeaders = (rawHeaders: IncomingHttpHeaders) => {
+  const headers = new Headers();
+  for (const [key, value] of Object.entries(rawHeaders)) {
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        headers.append(key, item);
+      }
+    } else if (value !== undefined) {
+      headers.set(key, value);
     }
-
-    chunks.push(value);
   }
+  return headers;
+};
 
-  const body = new Uint8Array(totalBytes);
-  let offset = 0;
+const pinnedFetch = (
+  url: URL,
+  verifiedAddresses: LookupAddress[],
+  options: {
+    headers?: HeadersInit;
+    signal: AbortSignal;
+    maxResponseBytes: number;
+  },
+): Promise<Response> => {
+  const client = url.protocol === 'https:' ? https : http;
+  const hostname = stripIpv6Brackets(url.hostname);
+  const customLookup: LookupFunction = (_hostname, lookupOptions, callback) => {
+    if (lookupOptions.all) {
+      callback(null, verifiedAddresses);
+      return;
+    }
+    const first = verifiedAddresses[0]!;
+    callback(null, first.address, first.family);
+  };
 
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  return new Promise<Response>((resolve, reject) => {
+    let settled = false;
+    const finishError = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    const finishResponse = (response: Response) => {
+      if (settled) return;
+      settled = true;
+      resolve(response);
+    };
 
-  return body;
+    const requestOptions: https.RequestOptions = {
+      protocol: url.protocol,
+      hostname,
+      port: url.port ? Number(url.port) : undefined,
+      path: `${url.pathname}${url.search}`,
+      method: 'GET',
+      headers: toNodeHeaders(options.headers),
+      lookup: customLookup,
+      signal: options.signal,
+      ...(url.protocol === 'https:' && !isIP(hostname)
+        ? { servername: hostname }
+        : {}),
+    };
+
+    const req = client.request(requestOptions, (res) => {
+      const status = res.statusCode ?? 500;
+      const statusText = res.statusMessage ?? '';
+      const responseHeaders = toWebHeaders(res.headers);
+
+      if (REDIRECT_STATUSES.has(status)) {
+        res.destroy();
+        finishResponse(
+          new Response(null, { status, statusText, headers: responseHeaders }),
+        );
+        return;
+      }
+
+      const contentLength = Number(responseHeaders.get('content-length'));
+      if (
+        Number.isFinite(contentLength) &&
+        contentLength > options.maxResponseBytes
+      ) {
+        res.destroy();
+        req.destroy();
+        finishError(new Error('Response is too large'));
+        return;
+      }
+
+      if (NULL_BODY_STATUSES.has(status)) {
+        res.resume();
+        finishResponse(
+          new Response(null, { status, statusText, headers: responseHeaders }),
+        );
+        return;
+      }
+
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+
+      res.on('data', (chunk: Buffer) => {
+        totalBytes += chunk.byteLength;
+        if (totalBytes > options.maxResponseBytes) {
+          res.destroy();
+          req.destroy();
+          finishError(new Error('Response is too large'));
+          return;
+        }
+        chunks.push(chunk);
+      });
+
+      res.on('end', () => {
+        finishResponse(
+          new Response(Buffer.concat(chunks, totalBytes), {
+            status,
+            statusText,
+            headers: responseHeaders,
+          }),
+        );
+      });
+
+      res.on('error', finishError);
+    });
+
+    req.on('error', finishError);
+    req.end();
+  });
 };
 
 export const safeRemoteFetch = async (
@@ -233,29 +382,19 @@ export const safeRemoteFetch = async (
       redirectCount <= maxRedirects;
       redirectCount++
     ) {
-      if (!(await isSafeRemoteUrl(currentUrl))) {
+      const verifiedAddresses = await getValidatedAddresses(currentUrl);
+      if (!verifiedAddresses) {
         throw new Error('URL is not allowed');
       }
 
-      const response = await fetch(currentUrl, {
+      const response = await pinnedFetch(currentUrl, verifiedAddresses, {
         headers,
-        redirect: 'manual',
         signal: abortController.signal,
+        maxResponseBytes,
       });
 
-      const contentLength = Number(response.headers.get('content-length'));
-      if (contentLength > maxResponseBytes) {
-        throw new Error('Response is too large');
-      }
-
-      if (![301, 302, 303, 307, 308].includes(response.status)) {
-        const body = await readBoundedResponseBody(response, maxResponseBytes);
-
-        return new Response(body, {
-          headers: response.headers,
-          status: response.status,
-          statusText: response.statusText,
-        });
+      if (!REDIRECT_STATUSES.has(response.status)) {
+        return response;
       }
 
       const location = response.headers.get('location');
