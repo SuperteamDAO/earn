@@ -104,9 +104,17 @@ export default async function handler(
             },
           },
         };
-        const submission = await prisma.submission.findUnique({
+        const submission = await prisma.submission.findFirst({
           where: {
             id,
+            isActive: true,
+            isArchived: false,
+            listing: {
+              isPrivate: false,
+              isPublished: true,
+              isActive: true,
+              isArchived: false,
+            },
           },
           include: submissionInclude,
         });
@@ -117,6 +125,8 @@ export default async function handler(
                 not: id,
               },
               listingId: submission?.listingId,
+              isActive: true,
+              isArchived: false,
             },
             include: submissionInclude,
           });
@@ -257,9 +267,16 @@ export default async function handler(
             },
           },
         };
-        const grantApplication = await prisma.grantApplication.findUnique({
+        const grantApplication = await prisma.grantApplication.findFirst({
           where: {
             id,
+            applicationStatus: { in: ['Approved', 'Completed'] },
+            grant: {
+              isPrivate: false,
+              isPublished: true,
+              isActive: true,
+              isArchived: false,
+            },
           },
           include: grantApplicationInclude,
         });

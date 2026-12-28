@@ -41,49 +41,35 @@ export const FilterSection = ({
 
   const exportMutation = useMutation({
     mutationFn: async () => {
-      const response = await api.get(
+      const response = await api.get<Blob>(
         `/api/sponsor-dashboard/local-talent/export/`,
+        {
+          responseType: 'blob',
+        },
       );
       return response.data;
     },
-    onSuccess: async (data) => {
-      const url = data?.url || '';
-      if (url) {
-        try {
-          const response = await fetch(url, {
-            headers: {
-              Accept: 'text/csv,application/octet-stream',
-            },
-          });
-
-          if (!response.ok) {
-            throw new Error(`Failed to download: ${response.status}`);
-          }
-
-          const blob = await response.blob();
-
-          const blobUrl = window.URL.createObjectURL(
-            new Blob([blob], { type: 'text/csv' }),
-          );
-
-          const link = document.createElement('a');
-          link.href = blobUrl;
-          link.setAttribute('download', `${'local-profiles'}.csv`);
-
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-
-          window.URL.revokeObjectURL(blobUrl);
-
-          toast.success('CSV exported successfully');
-        } catch (error) {
-          console.error('Download error:', error);
-          toast.error('Failed to download CSV. Please try again.');
-        }
-      } else {
-        toast.error('Export URL is empty');
+    onSuccess: (blob) => {
+      if (!blob || blob.size === 0) {
+        toast.error('Exported CSV is empty');
+        return;
       }
+
+      const blobUrl = window.URL.createObjectURL(
+        new Blob([blob], { type: 'text/csv;charset=utf-8' }),
+      );
+
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.setAttribute('download', 'local-profiles.csv');
+
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      window.URL.revokeObjectURL(blobUrl);
+
+      toast.success('CSV exported successfully');
     },
     onError: (error) => {
       console.error('Export error:', error);

@@ -5,11 +5,16 @@ import { type Prisma } from '@/generated/prisma/client';
 import { type Skills } from '@/interface/skills';
 import logger from '@/lib/logger';
 import { prisma } from '@/prisma';
-import { csvUpload, str2ab } from '@/utils/cloudinary';
 import { safeStringify } from '@/utils/safeStringify';
 
 import { type NextApiRequestWithSponsor } from '@/features/auth/types';
 import { withSponsorAuth } from '@/features/auth/utils/withSponsorAuth';
+
+export const config = {
+  api: {
+    responseLimit: false,
+  },
+};
 
 async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
   const userId = req.userId;
@@ -108,7 +113,7 @@ async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
       const batch: Prisma.UserGetPayload<{
         select: typeof localTalentSelect;
       }>[] = await prisma.user.findMany({
-        where: { location: { in: superteamCountries } },
+        where: { location: { in: superteamCountries }, private: false },
         select: localTalentSelect,
         take: BATCH_SIZE,
         ...(cursor && { skip: 1, cursor: { id: cursor } }),
@@ -182,16 +187,15 @@ async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
 
     logger.debug('Converting JSON to CSV');
     const csv = Papa.unparse(finalJson);
-    const fileName = `${superteamRegion}-local-profiles-${Date.now()}`;
-    const file = str2ab(csv, fileName);
+    const sanitizedRegion = superteamRegion.replace(/[^a-zA-Z0-9_-]/g, '-');
+    const fileName = `${sanitizedRegion}-local-profiles-${Date.now()}.csv`;
 
-    logger.debug('Uploading CSV to Cloudinary');
-    const cloudinaryDetails = await csvUpload(file, fileName, superteamRegion);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
 
     logger.info(`CSV export successful for region: ${superteamRegion}`);
-    return res.status(200).json({
-      url: cloudinaryDetails?.secure_url || cloudinaryDetails?.url,
-    });
+    return res.status(200).send(csv);
   } catch (error: any) {
     logger.error(
       `User ${userId} unable to download CSV: ${safeStringify(error)}`,
