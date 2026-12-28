@@ -101,6 +101,9 @@ export async function handleInviteAcceptance(
     });
 
     if (existingUserSponsor) {
+      await prisma.userInvites.deleteMany({
+        where: { id: invite.id },
+      });
       logger.info(
         `User ${userId} is already a member of sponsor ${invite.sponsorId}`,
       );
