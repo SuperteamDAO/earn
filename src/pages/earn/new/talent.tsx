@@ -9,6 +9,7 @@ import { Meta } from '@/layouts/Meta';
 import { useUser } from '@/store/user';
 
 import { SignIn } from '@/features/auth/components/SignIn';
+import { getSafeRedirectPath } from '@/features/auth/utils/authErrors';
 import { TalentForm } from '@/features/talent/components/onboarding-form/Form';
 import { TalentImageCard } from '@/features/talent/components/onboarding-form/ImageCard';
 
@@ -24,14 +25,10 @@ export default function Talent() {
 
   useEffect(() => {
     if (authenticated && user && user?.isTalentFilled) {
-      const originUrl = params?.get('originUrl');
-      if (!!originUrl && typeof originUrl === 'string') {
-        router.push(originUrl);
-      } else {
-        router.push('/earn');
-      }
+      const safeOriginUrl = getSafeRedirectPath(params?.get('originUrl'));
+      router.push(safeOriginUrl ?? '/earn');
     }
-  }, [user, authenticated, router]);
+  }, [user, authenticated, router, params]);
 
   return (
     <Default

@@ -132,7 +132,15 @@ function submissionToAirtable(
   };
 
   logger.debug(
-    `Mapped data for Airtable payment record (Submission ID: ${validatedSubmission.id}): ${safeStringify(paymentData)}`,
+    `Mapped data for Airtable payment record (Submission ID: ${validatedSubmission.id}): ${safeStringify(
+      {
+        submissionId: validatedSubmission.id,
+        amount: paymentData.Amount,
+        regionRecordId: listingRegionId,
+        category: paymentData.Category,
+        status: paymentData.Status,
+      },
+    )}`,
   );
   return paymentData;
 }

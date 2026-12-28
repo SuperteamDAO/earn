@@ -7,7 +7,7 @@ posthog.init(process.env.NEXT_PUBLIC_POSTHOG_KEY!, {
   ui_host: process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://app.posthog.com',
   autocapture: false,
   logs: {
-    captureConsoleLogs: true,
+    captureConsoleLogs: false,
   },
   loaded: (posthog) => {
     if (process.env.NODE_ENV !== 'production') posthog.debug();
