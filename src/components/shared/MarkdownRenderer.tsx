@@ -1,8 +1,17 @@
 import parse, { type HTMLReactParserOptions } from 'html-react-parser';
-import { marked } from 'marked';
+import { Marked } from 'marked';
 import { memo, useEffect, useState } from 'react';
 
 import { domPurify } from '@/lib/domPurify';
+
+const markdownParser = new Marked({ gfm: true });
+markdownParser.use({
+  renderer: {
+    checkbox({ checked }: { checked: boolean }) {
+      return checked ? '☑' : '☐';
+    },
+  },
+});
 
 const MARKDOWN_ALLOWED_TAGS = [
   'p',
@@ -37,7 +46,14 @@ const MARKDOWN_ALLOWED_TAGS = [
   'span',
 ];
 
-const MARKDOWN_ALLOWED_ATTR = ['href', 'target', 'rel', 'title'];
+const MARKDOWN_ALLOWED_ATTR = [
+  'href',
+  'target',
+  'rel',
+  'title',
+  'start',
+  'align',
+];
 
 const MARKDOWN_FORBID_TAGS = [
   'script',
@@ -80,7 +96,7 @@ const NonMemoizedMarkdown = ({ children }: { children: string }) => {
   useEffect(() => {
     let cancelled = false;
     const awaitedParse = async () => {
-      const parsedHtml = await marked.parse(children || '', { gfm: true });
+      const parsedHtml = await markdownParser.parse(children || '');
       const unwrapped = unwrapQuotedHtml(parsedHtml ?? '');
       const cleanHtml = domPurify(unwrapped, {
         ALLOWED_TAGS: MARKDOWN_ALLOWED_TAGS,
