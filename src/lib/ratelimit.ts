@@ -91,3 +91,17 @@ export const reportListingRateLimiter = new Ratelimit({
   analytics: true,
   prefix: 'ratelimit:report_listing',
 });
+
+export const walletWithdrawRateLimiter = new Ratelimit({
+  redis: redis,
+  limiter: Ratelimit.slidingWindow(5, '1 m'),
+  analytics: true,
+  prefix: 'ratelimit:wallet_withdraw',
+});
+
+export const walletWithdrawDailyRateLimiter = new Ratelimit({
+  redis: redis,
+  limiter: Ratelimit.fixedWindow(20, '1 d'),
+  analytics: true,
+  prefix: 'ratelimit:wallet_withdraw_daily',
+});

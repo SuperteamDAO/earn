@@ -37,6 +37,11 @@ import { type NextRequest, NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 
 import logger from '@/lib/logger';
+import {
+  walletWithdrawDailyRateLimiter,
+  walletWithdrawRateLimiter,
+} from '@/lib/ratelimit';
+import { checkAndApplyRateLimitApp } from '@/lib/rateLimiterService';
 import { prisma } from '@/prisma';
 import { getTokenByMintAddress } from '@/server/tokenList';
 import { safeStringify } from '@/utils/safeStringify';
@@ -46,12 +51,16 @@ import { fetchTokenUSDValue } from '@/features/wallet/utils/fetchTokenUSDValue';
 import { getRpc, type SolanaRpc } from '@/features/wallet/utils/getConnection';
 import { withdrawFormSchema } from '@/features/wallet/utils/withdrawFormSchema';
 
-const LAMPORTS_PER_SOL = 1_000_000_000;
+const SOL_DECIMALS = 9;
+const MAX_U64 = (1n << 64n) - 1n;
 const tokenProgramCache: Record<string, string> = {};
 
 type WithdrawalRequestErrorCode =
+  | 'ACCOUNT_SETUP_FEE_UNAVAILABLE'
   | 'AMOUNT_BELOW_ACCOUNT_SETUP_FEE'
   | 'AMOUNT_TOO_SMALL'
+  | 'INSUFFICIENT_BALANCE'
+  | 'INVALID_WITHDRAWAL_DETAILS'
   | 'UNSUPPORTED_TOKEN';
 
 class WithdrawalRequestError extends Error {
@@ -62,6 +71,94 @@ class WithdrawalRequestError extends Error {
     super(message);
     this.name = 'WithdrawalRequestError';
   }
+}
+
+function parseAmountToBaseUnits(
+  amount: string,
+  decimals: number,
+): bigint | null {
+  if (!Number.isInteger(decimals) || decimals < 0) {
+    return null;
+  }
+
+  const trimmed = amount.trim();
+  const match = /^\+?(\d+(?:\.\d*)?|\.\d+)(?:[eE]([+-]?\d+))?$/.exec(trimmed);
+  if (!match) {
+    return null;
+  }
+
+  const [, mantissa, expStr] = match;
+  if (!mantissa) {
+    return null;
+  }
+  const [intPart = '', fracPart = ''] = mantissa.split('.');
+  const significantDigits = (intPart + fracPart).replace(/^0+/, '');
+  if (!significantDigits) {
+    return 0n;
+  }
+
+  const exponent = expStr ? Number.parseInt(expStr, 10) : 0;
+  const shift = decimals - fracPart.length + exponent;
+  if (!Number.isSafeInteger(shift)) {
+    return null;
+  }
+
+  if (shift >= 0) {
+    if (significantDigits.length + shift > 20) {
+      return null;
+    }
+    const value = BigInt(significantDigits + '0'.repeat(shift));
+    return value > MAX_U64 ? null : value;
+  }
+
+  const keep = significantDigits.length + shift;
+  if (keep <= 0) {
+    return 0n;
+  }
+  if (keep > 20) {
+    return null;
+  }
+  const value = BigInt(significantDigits.slice(0, keep));
+  return value > MAX_U64 ? null : value;
+}
+
+async function applyWithdrawalRateLimit(
+  limiter: typeof walletWithdrawRateLimiter,
+  userId: string,
+  routeName: string,
+): Promise<NextResponse | null> {
+  const rateLimitResponse = await checkAndApplyRateLimitApp({
+    limiter,
+    identifier: userId,
+    routeName,
+    failClosedOnTimeout: true,
+  });
+  if (!rateLimitResponse) {
+    return null;
+  }
+
+  const responseHeaders = new Headers(rateLimitResponse.headers);
+  responseHeaders.delete('content-length');
+  responseHeaders.delete('content-type');
+
+  if (rateLimitResponse.status === 429) {
+    return NextResponse.json(
+      {
+        code: 'WITHDRAWAL_RATE_LIMITED',
+        error:
+          'Too many withdrawal requests. Please wait a moment and try again.',
+      },
+      { status: 429, headers: responseHeaders },
+    );
+  }
+
+  return NextResponse.json(
+    {
+      code: 'WITHDRAWAL_SERVICE_ERROR',
+      error: 'Unable to prepare the withdrawal right now.',
+    },
+    { status: rateLimitResponse.status, headers: responseHeaders },
+  );
 }
 
 async function isToken2022Token(
@@ -252,6 +349,25 @@ export async function POST(request: NextRequest) {
 
     const { userId } = sessionResponse.data;
     requestUserId = userId;
+
+    const minuteRateLimitResponse = await applyWithdrawalRateLimit(
+      walletWithdrawRateLimiter,
+      userId,
+      'walletWithdrawMinute',
+    );
+    if (minuteRateLimitResponse) {
+      return minuteRateLimitResponse;
+    }
+
+    const dailyRateLimitResponse = await applyWithdrawalRateLimit(
+      walletWithdrawDailyRateLimiter,
+      userId,
+      'walletWithdrawDaily',
+    );
+    if (dailyRateLimitResponse) {
+      return dailyRateLimitResponse;
+    }
+
     const body = await request.json();
 
     logger.info(`Starting withdrawal process for user ${userId}`);
@@ -281,20 +397,35 @@ export async function POST(request: NextRequest) {
       });
       if (!user.walletAddress) throw new Error('User wallet address not found');
 
-      const { value: latestBlockhash } = await rpc
-        .getLatestBlockhash({ commitment: 'finalized' })
-        .send();
-
-      const senderSigner = createNoopSigner(address(user.walletAddress));
-      const lamportsAmount = BigInt(
-        Math.floor(Number(amount) * LAMPORTS_PER_SOL),
-      );
+      const senderAddress = address(user.walletAddress);
+      const senderSigner = createNoopSigner(senderAddress);
+      const lamportsAmount = parseAmountToBaseUnits(amount, SOL_DECIMALS);
+      if (lamportsAmount === null) {
+        throw new WithdrawalRequestError(
+          'INVALID_WITHDRAWAL_DETAILS',
+          'Invalid withdrawal amount.',
+        );
+      }
       if (lamportsAmount <= 0n) {
         throw new WithdrawalRequestError(
           'AMOUNT_TOO_SMALL',
           'The withdrawal amount is too small. Increase the amount and try again.',
         );
       }
+
+      const { value: lamportBalance } = await rpc
+        .getBalance(senderAddress)
+        .send();
+      if (lamportBalance < lamportsAmount) {
+        throw new WithdrawalRequestError(
+          'INSUFFICIENT_BALANCE',
+          'Insufficient SOL balance for this withdrawal.',
+        );
+      }
+
+      const { value: latestBlockhash } = await rpc
+        .getLatestBlockhash({ commitment: 'finalized' })
+        .send();
 
       const transactionMessage = pipe(
         createTransactionMessage({ version: 0 }),
@@ -340,43 +471,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const [feePayerATA] = await findAssociatedTokenPda({
-      mint: tokenMint,
-      owner: feePayerSigner.address,
-      tokenProgram: programId,
-    });
-
-    const feePayerATAInfo = await rpc
-      .getAccountInfo(feePayerATA, { encoding: 'base64' })
-      .send();
-
-    if (!feePayerATAInfo.value) {
-      const success = await createFeePayerATA(
-        rpc,
-        tokenMint,
-        feePayerSigner,
-        programId,
-      );
-      if (!success) {
-        logger.error('Failed to create fee payer ATA');
-        throw new Error('Failed to create fee payer ATA');
-      }
-      logger.info('Fee payer ATA created successfully');
-    }
-
     const user = await prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { walletAddress: true },
     });
     if (!user.walletAddress) throw new Error('User wallet address not found');
 
-    const { value: latestBlockhash } = await rpc
-      .getLatestBlockhash({ commitment: 'finalized' })
-      .send();
-
     const senderAddress = address(user.walletAddress);
     const senderSigner = createNoopSigner(senderAddress);
     const decimals = token.decimals;
+    const withdrawAmount = parseAmountToBaseUnits(amount, decimals);
+    if (withdrawAmount === null) {
+      throw new WithdrawalRequestError(
+        'INVALID_WITHDRAWAL_DETAILS',
+        'Invalid withdrawal amount.',
+      );
+    }
+    if (withdrawAmount <= 0n) {
+      throw new WithdrawalRequestError(
+        'AMOUNT_TOO_SMALL',
+        'The withdrawal amount is too small for this token. Increase the amount and try again.',
+      );
+    }
 
     const [senderATA] = await findAssociatedTokenPda({
       mint: tokenMint,
@@ -388,32 +504,107 @@ export async function POST(request: NextRequest) {
       owner: recipient,
       tokenProgram: programId,
     });
+    const [feePayerATA] = await findAssociatedTokenPda({
+      mint: tokenMint,
+      owner: feePayerSigner.address,
+      tokenProgram: programId,
+    });
+
+    const senderATAInfo = await rpc
+      .getAccountInfo(senderATA, { encoding: 'base64' })
+      .send();
+    if (!senderATAInfo.value) {
+      throw new WithdrawalRequestError(
+        'INSUFFICIENT_BALANCE',
+        'Insufficient token balance for this withdrawal.',
+      );
+    }
+
+    const senderTokenBalance = await rpc
+      .getTokenAccountBalance(senderATA)
+      .send();
+    if (BigInt(senderTokenBalance.value.amount) < withdrawAmount) {
+      throw new WithdrawalRequestError(
+        'INSUFFICIENT_BALANCE',
+        'Insufficient token balance for this withdrawal.',
+      );
+    }
 
     const receiverATAInfo = await rpc
       .getAccountInfo(receiverATA, { encoding: 'base64' })
       .send();
     const receiverATAWasMissing = !receiverATAInfo.value;
+    const isFeePayerRecipient = recipient === feePayerSigner.address;
+
+    let ataCreationCost = 0;
+    let ataCreationCostUnits = 0n;
+    if (receiverATAWasMissing) {
+      try {
+        ataCreationCost = await calculateAtaCreationCost(
+          tokenAddress,
+          decimals,
+        );
+      } catch (error) {
+        logger.error(
+          `Failed to calculate ATA creation cost for ${tokenAddress}: ${safeStringify(error)}`,
+        );
+        throw new WithdrawalRequestError(
+          'ACCOUNT_SETUP_FEE_UNAVAILABLE',
+          'Unable to calculate the recipient token account setup fee right now. Please try again later.',
+        );
+      }
+      logger.info(
+        `ATA creation cost: ${ataCreationCost} tokens (${token.tokenSymbol})`,
+      );
+
+      if (
+        !Number.isFinite(ataCreationCost) ||
+        !Number.isSafeInteger(ataCreationCost) ||
+        ataCreationCost <= 0
+      ) {
+        throw new WithdrawalRequestError(
+          'ACCOUNT_SETUP_FEE_UNAVAILABLE',
+          'Unable to calculate the recipient token account setup fee right now. Please try again later.',
+        );
+      }
+
+      ataCreationCostUnits = BigInt(ataCreationCost);
+      if (withdrawAmount <= ataCreationCostUnits) {
+        throw new WithdrawalRequestError(
+          'AMOUNT_BELOW_ACCOUNT_SETUP_FEE',
+          'The withdrawal amount must be greater than the recipient token account setup fee.',
+        );
+      }
+
+      const feePayerATAInfo = await rpc
+        .getAccountInfo(feePayerATA, { encoding: 'base64' })
+        .send();
+
+      if (!feePayerATAInfo.value) {
+        const success = await createFeePayerATA(
+          rpc,
+          tokenMint,
+          feePayerSigner,
+          programId,
+        );
+        if (!success) {
+          logger.error('Failed to create fee payer ATA');
+          throw new Error('Failed to create fee payer ATA');
+        }
+        logger.info('Fee payer ATA created successfully');
+      }
+    }
+
+    const { value: latestBlockhash } = await rpc
+      .getLatestBlockhash({ commitment: 'finalized' })
+      .send();
 
     const allInstructions: Instruction[] = [
       getSetComputeUnitLimitInstruction({ units: 200000 }),
       getSetComputeUnitPriceInstruction({ microLamports: 500000n }),
     ];
 
-    let ataCreationCost = 0;
-    const withdrawAmount = Math.floor(Number(amount) * 10 ** decimals);
-    if (!Number.isFinite(withdrawAmount) || withdrawAmount <= 0) {
-      throw new WithdrawalRequestError(
-        'AMOUNT_TOO_SMALL',
-        'The withdrawal amount is too small for this token. Increase the amount and try again.',
-      );
-    }
-
-    if (receiverATAWasMissing) {
-      ataCreationCost = await calculateAtaCreationCost(tokenAddress, decimals);
-      logger.info(
-        `ATA creation cost: ${ataCreationCost} tokens (${token.tokenSymbol})`,
-      );
-
+    if (receiverATAWasMissing && !isFeePayerRecipient) {
       allInstructions.push(
         getCreateAssociatedTokenInstruction({
           payer: feePayerSigner,
@@ -423,56 +614,35 @@ export async function POST(request: NextRequest) {
           tokenProgram: programId,
         }),
       );
-
-      if (ataCreationCost > 0) {
-        if (withdrawAmount <= ataCreationCost) {
-          throw new WithdrawalRequestError(
-            'AMOUNT_BELOW_ACCOUNT_SETUP_FEE',
-            'The withdrawal amount must be greater than the recipient token account setup fee.',
-          );
-        }
-        allInstructions.push(
-          createAppropriateTransferInstruction(
-            senderATA,
-            feePayerATA,
-            senderSigner,
-            BigInt(ataCreationCost),
-            tokenMint,
-            decimals,
-            isToken2022,
-          ),
-        );
-        allInstructions.push(
-          createAppropriateTransferInstruction(
-            senderATA,
-            receiverATA,
-            senderSigner,
-            BigInt(withdrawAmount - ataCreationCost),
-            tokenMint,
-            decimals,
-            isToken2022,
-          ),
-        );
-      } else {
-        allInstructions.push(
-          createAppropriateTransferInstruction(
-            senderATA,
-            receiverATA,
-            senderSigner,
-            BigInt(withdrawAmount),
-            tokenMint,
-            decimals,
-            isToken2022,
-          ),
-        );
-      }
+      allInstructions.push(
+        createAppropriateTransferInstruction(
+          senderATA,
+          feePayerATA,
+          senderSigner,
+          ataCreationCostUnits,
+          tokenMint,
+          decimals,
+          isToken2022,
+        ),
+      );
+      allInstructions.push(
+        createAppropriateTransferInstruction(
+          senderATA,
+          receiverATA,
+          senderSigner,
+          withdrawAmount - ataCreationCostUnits,
+          tokenMint,
+          decimals,
+          isToken2022,
+        ),
+      );
     } else {
       allInstructions.push(
         createAppropriateTransferInstruction(
           senderATA,
           receiverATA,
           senderSigner,
-          BigInt(withdrawAmount),
+          withdrawAmount,
           tokenMint,
           decimals,
           isToken2022,

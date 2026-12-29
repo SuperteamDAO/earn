@@ -53,12 +53,15 @@ const SUPPORT_ERROR_MESSAGE =
   'Something went wrong. Please try again. If the issue persists, contact support@superteam.fun.';
 
 const actionableWithdrawalErrorCodes = new Set([
+  'ACCOUNT_SETUP_FEE_UNAVAILABLE',
   'AMOUNT_BELOW_ACCOUNT_SETUP_FEE',
   'AMOUNT_TOO_SMALL',
   'AUTHENTICATION_REQUIRED',
+  'INSUFFICIENT_BALANCE',
   'INVALID_WITHDRAWAL_DETAILS',
   'UNSUPPORTED_TOKEN',
   'WITHDRAWAL_NOT_ALLOWED',
+  'WITHDRAWAL_RATE_LIMITED',
 ]);
 
 export function WithdrawFundsFlow({
