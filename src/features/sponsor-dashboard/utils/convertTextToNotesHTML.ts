@@ -1,3 +1,12 @@
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
 export function convertTextToNotesHTML(text: string): string {
   if (!text.trim()) return '';
 
@@ -36,7 +45,7 @@ export function convertTextToNotesHTML(text: string): string {
         inOrderedList = true;
       }
 
-      html += `<li>${numberedMatch[2]}`;
+      html += `<li>${escapeHtml(numberedMatch[2] ?? '')}`;
       pendingListClose = true;
       continue;
     }
@@ -50,7 +59,7 @@ export function convertTextToNotesHTML(text: string): string {
           html += '<ul>';
           inSubList = true;
         }
-        html += `<li>${bulletMatch[1]}</li>`;
+        html += `<li>${escapeHtml(bulletMatch[1] ?? '')}</li>`;
       } else {
         if (inOrderedList) {
           if (inSubList) {
@@ -69,7 +78,7 @@ export function convertTextToNotesHTML(text: string): string {
           html += '<ul>';
           inUnorderedList = true;
         }
-        html += `<li>${bulletMatch[1]}</li>`;
+        html += `<li>${escapeHtml(bulletMatch[1] ?? '')}</li>`;
       }
       continue;
     }
@@ -91,7 +100,7 @@ export function convertTextToNotesHTML(text: string): string {
       inUnorderedList = false;
     }
 
-    html += `<p>${trimmedLine}</p>`;
+    html += `<p>${escapeHtml(trimmedLine)}</p>`;
   }
 
   if (inSubList) {
@@ -113,12 +122,10 @@ export function convertTextToNotesHTML(text: string): string {
 export function getTextCharacterCount(htmlContent: string): number {
   if (!htmlContent) return 0;
 
-  if (typeof window === 'undefined') {
+  if (typeof DOMParser === 'undefined') {
     return htmlContent.replace(/<[^>]*>/g, '').length;
   }
 
-  const tempDiv = document.createElement('div');
-  tempDiv.innerHTML = htmlContent;
-
-  return tempDiv.textContent?.length || 0;
+  const parsed = new DOMParser().parseFromString(htmlContent, 'text/html');
+  return parsed.body.textContent?.length || 0;
 }
