@@ -9,6 +9,7 @@ interface ApplyRateLimitOptions {
   limiter: Ratelimit;
   identifier: string;
   routeName: string; // for logging context
+  failClosedOnTimeout?: boolean;
 }
 
 interface RateLimitResult {
@@ -24,6 +25,7 @@ interface RateLimitCheckResult {
   allowed: boolean;
   result?: RateLimitResult;
   error?: string;
+  statusCode?: number;
 }
 
 /**
@@ -55,7 +57,18 @@ async function checkRateLimit(
       `[RateLimiterService][${routeName}] Rate limit check for "${identifier}": ${safeStringify(ratelimitResult)}`,
     );
 
-    const { success, limit, remaining, reset } = ratelimitResult;
+    const { success, limit, remaining, reset, reason } = ratelimitResult;
+
+    if (options.failClosedOnTimeout && reason === 'timeout') {
+      logger.error(
+        `[RateLimiterService][${routeName}] Rate limit check TIMED OUT for "${identifier}"; failing closed.`,
+      );
+      return {
+        allowed: false,
+        error: 'Rate limit service timed out. Please try again.',
+        statusCode: 503,
+      };
+    }
 
     if (!success) {
       const retryAfter = Math.ceil((reset - Date.now()) / 1000);
@@ -125,7 +138,9 @@ export async function checkAndApplyRateLimitApp(
         { status: 429, headers },
       );
     } else if (checkResult.error) {
-      const statusCode = checkResult.error.includes('identifier') ? 400 : 500;
+      const statusCode =
+        checkResult.statusCode ??
+        (checkResult.error.includes('identifier') ? 400 : 500);
       return NextResponse.json(
         {
           message: checkResult.error,
@@ -175,7 +190,9 @@ export async function checkAndApplyRateLimitPages(
     }
 
     if (checkResult.error) {
-      const statusCode = checkResult.error.includes('identifier') ? 400 : 500;
+      const statusCode =
+        checkResult.statusCode ??
+        (checkResult.error.includes('identifier') ? 400 : 500);
       res.status(statusCode).json({ message: checkResult.error });
       return false;
     }
