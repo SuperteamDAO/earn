@@ -65,13 +65,14 @@ export async function validatePayment({
             encoding: 'jsonParsed',
           })
           .send();
-        break;
+        // null means the RPC node hasn't seen the transaction yet
+        if (tx) break;
       } catch (err) {
         if (attempt === maxRetries) {
           throw new Error("Couldn't fetch transaction details");
         }
-        await wait(delayMs);
       }
+      if (attempt < maxRetries) await wait(delayMs);
     }
 
     if (!tx || !tx.meta) {
