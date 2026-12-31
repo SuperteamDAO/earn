@@ -1,3 +1,4 @@
+import { CirclePause } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
@@ -54,7 +55,17 @@ export const GrantsHeader = ({
     <PulseIcon isPulsing w={4} h={4} bg={'#9AE6B4'} text="#16A34A" />
   );
 
-  if (status === 'OPEN' && isPublished) {
+  const isOpen = status === 'OPEN' && isPublished;
+  if (isOpen && grant.isPaused) {
+    statusTextColor = 'text-amber-700';
+    statusText = 'New applications paused';
+    statusIcon = (
+      <>
+        <CirclePause aria-hidden="true" className="h-4 w-4" />
+        <span className="sr-only sm:hidden">{statusText}</span>
+      </>
+    );
+  } else if (isOpen) {
     statusIcon = (
       <PulseIcon isPulsing w={5} h={5} bg={'#9AE6B4'} text="#16A34A" />
     );
