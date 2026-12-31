@@ -32,8 +32,13 @@ export const config = {
   maxDuration: 300,
 };
 
+// Stop retrying lookups after this long, so that a full batch of 25 can still
+// finish and be saved within maxDuration.
+const RETRY_BUDGET_MS = 120_000;
+
 async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
   const userSponsorId = req.userSponsorId;
+  const retryDeadline = Date.now() + RETRY_BUDGET_MS;
 
   try {
     logger.debug(`Request body: ${safeStringify(req.body)}`);
@@ -208,6 +213,7 @@ async function handler(req: NextApiRequestWithSponsor, res: NextApiResponse) {
           expectedAmount,
           tokenMint: dbToken,
           tokenPriceUSD,
+          retryDeadline,
         });
 
         if (!rpcValidationResult.isValid) {
