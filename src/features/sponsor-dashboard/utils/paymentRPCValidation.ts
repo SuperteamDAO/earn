@@ -14,6 +14,8 @@ interface ValidatePaymentParams {
   expectedAmount: number;
   tokenMint: Token;
   tokenPriceUSD?: number;
+  /** Timestamp in ms after which no further retries are started. */
+  retryDeadline?: number;
 }
 
 export interface ValidationResult {
@@ -32,6 +34,7 @@ export async function validatePayment({
   expectedAmount,
   tokenMint,
   tokenPriceUSD,
+  retryDeadline = Infinity,
 }: ValidatePaymentParams): Promise<ValidationResult> {
   const rpc = getRpc();
   const maxRetries = 3;
@@ -57,6 +60,8 @@ export async function validatePayment({
     let tx: any = null;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      const canRetry =
+        attempt < maxRetries && Date.now() + delayMs <= retryDeadline;
       try {
         tx = await rpc
           .getTransaction(signature(txId), {
@@ -68,11 +73,12 @@ export async function validatePayment({
         // null means the RPC node hasn't seen the transaction yet
         if (tx) break;
       } catch (err) {
-        if (attempt === maxRetries) {
+        if (!canRetry) {
           throw new Error("Couldn't fetch transaction details");
         }
       }
-      if (attempt < maxRetries) await wait(delayMs);
+      if (!canRetry) break;
+      await wait(delayMs);
     }
 
     if (!tx || !tx.meta) {
